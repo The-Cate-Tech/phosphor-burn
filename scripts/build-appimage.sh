@@ -27,6 +27,8 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$SRC/dist}"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"  # absolute: the packing step runs inside $OUT (0.1.1's CI build failed on this)
 PY="3.12"
 ARCH="x86_64"
 NAME="Phosphor-Burn"
