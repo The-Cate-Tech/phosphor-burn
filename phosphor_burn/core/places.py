@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .util import fmt_bytes
+from .util import fmt_bytes, install_hint
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
@@ -129,6 +129,6 @@ def mount_device(device: str, known: list[Place], runner: Runner = _run) -> str:
     if m:
         return m.group(m.lastindex).strip().strip("`'\"")
     if rc == 127:
-        raise PlacesError("udisksctl is not installed (sudo dnf install udisks2)")
+        raise PlacesError("udisksctl is not installed (" + install_hint("udisks2") + ")")
     last = text.strip().splitlines()[-1] if text.strip() else ""
     raise PlacesError("could not mount it" + (f": {last}" if last else ""))

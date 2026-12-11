@@ -160,7 +160,8 @@ Qt's default. Right-click menus do the same job for people who do not drag.
 
 ## D18. First real burn: what happened, and what changed
 
-Status: open. Recorded 2026-12-11.
+Status: open. Recorded 2026-12-11. Update the same day: a second burn passed (below), but it does
+not settle this.
 
 First real burn: Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB (a write-once
 disc, so the BD-RE test in D9 did not take place), default speed, 8 files and a SHA256SUMS list,
@@ -202,6 +203,13 @@ Considered, not done yet:
 - A mandatory test-mode run before a first write-once burn. The acknowledgement was chosen over
   it because test mode is a separate launch of the app.
 
+Second burn (0.0.5, same machine and drive, M-DISC, three GGUF files): Verify passed, and an
+independent `sha256sum -c SHA256SUMS` on the mounted disc reported every file OK, as reported by the
+author. The speed setting used and whether the data reached the second layer were not recorded. If
+the three files total under about 23.3 GiB (block 12,219,392 × 2048 bytes), the burn never crossed the
+layer boundary and says nothing about the first burn's problem. The test that would settle it: a
+burn of more than 25 GB at 4x, then Verify.
+
 
 ## D19. Burn always says why it can't go, and offers the fix
 
@@ -231,3 +239,37 @@ Decided:
 
 Not changed: Phosphor Burn still refuses a disc that is not blank. Appending sessions to a used disc
 is a roadmap item, not a default.
+
+
+## D20. Flathub: not first, and only on Flathub's terms
+
+Status: decided. Recorded 2026-12-11.
+
+The goal is easy installs on Rocky, Debian and Arch. Flathub would do that, but three things stand in
+the way, so it comes after an AppImage, not before.
+
+1. **Flathub's generative AI policy** (amended September 2026). Submitters must disclose AI-generated
+   code, documentation or packaging, naming the parts and roughly how much. Reviewers may reject a
+   submission because of how much is generated, and disclosure does not mean acceptance. Most of
+   Phosphor Burn's code and documentation was written with Claude (each commit says so in its
+   Co-Authored-By line), so this must be disclosed in full. The policy also says the Flathub
+   manifest may not contain AI-generated or AI-assisted content, and that AI tools may not open the
+   submission pull request or write its description, commit messages or replies. So the author
+   writes the manifest and handles the submission himself. Claude may help only with research and
+   discussion.
+2. **The sandbox.** Burning needs the drive's device node (`--device=all`). The file picker reads
+   any folder and mounts drives through udisks (`--filesystem=host`, plus system D-Bus access to
+   UDisks2). Flathub moderates each of these. An attempt to package K3b ran into burning tools that
+   could not reach the drive inside the sandbox even with those permissions, and that thread has no
+   resolution. This has to be proven by a real burn from a local Flatpak build before any
+   submission.
+3. **Maturity.** One clean burn is not enough history for a burner people will trust with
+   write-once discs.
+
+Order instead: an AppImage built by GitHub Actions and attached to tagged releases (no sandbox, and
+it works the same on Rocky, Debian and Arch), then a local Flatpak build tested with a real burn,
+then a Flathub submission written by the author, with the AI disclosure.
+
+Debian and Arch were tested in clean containers: install, launch and all tests pass. Package names
+for missing tools now follow the distro (`libisoburn` on Arch, `eject` as its own package on
+Debian).

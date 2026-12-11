@@ -16,7 +16,7 @@ from collections import deque
 from pathlib import Path
 
 from .media import Media
-from .util import MIB, ProgressFn, no_progress
+from .util import MIB, ProgressFn, no_progress, install_hint
 
 DEVICE_RE = re.compile(r"^(/dev/[A-Za-z0-9_./-]+|stdio:/[^\x00\n]+)$")
 SPEED_RE = re.compile(r"^(?:0|[1-9][0-9]?[bB])$")
@@ -86,7 +86,7 @@ def burn_image(image: Path | str, device: str, *, confirmed: bool, eject: bool =
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 env=dict(os.environ, LC_ALL="C"))
     except FileNotFoundError as exc:
-        raise BurnError("xorriso is not installed (sudo dnf install xorriso)") from exc
+        raise BurnError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
     tail: deque[str] = deque(maxlen=12)
     for line in _lines(proc.stdout):
         tail.append(line)

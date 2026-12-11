@@ -10,13 +10,12 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.0.5). Not yet shown to burn a disc that reads back perfectly.** The first real
-burn (Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB) wrote a disc that mounts
-and reads as UDF, and 7 of its 8 files matched their checksums. The eighth could not be read in a
-few small patches just after the disc's second layer begins. Whether that is the disc, the drive or
-the burn is still being investigated, and a slower burn speed is the next test. Windows
-readability, other drives and other distributions are untested. See
-[what is tested](#what-is-tested) and [decision D18](docs/DECISIONS.md).
+**Status: early (0.1.0).** A second real burn, of three GGUF model files on an M-DISC, passed both
+the app's own Verify and an independent `sha256sum -c` against the checksums on the disc. The
+first burn did not: one file of eight could not be read just after the disc's second layer begins,
+and that problem is not yet explained (see [what is tested](#what-is-tested) and
+[decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13 and
+Arch; only Rocky has burned a real disc. Windows readability is untested.
 
 ## What it does
 
@@ -47,11 +46,31 @@ drive the app are on the [roadmap](docs/ROADMAP.md).
 
 ## Install
 
-Needs Python 3.11 or newer and xorriso. Built and tested on Rocky Linux 10.3 with GNOME.
+Needs Python 3.11 or newer and xorriso. Built on Rocky Linux 10.3 with GNOME; also installs on
+Debian 13 and Arch (see [what is tested](#what-is-tested)).
+
+Install xorriso and Python's venv with one of these.
+
+Rocky Linux, RHEL, Fedora:
 
 ```
-sudo dnf install xorriso
+sudo dnf install xorriso python3
 ```
+
+Debian, Ubuntu:
+
+```
+sudo apt install xorriso python3-venv eject udisks2
+```
+
+Arch:
+
+```
+sudo pacman -S libisoburn python udisks2
+```
+
+Then get Phosphor Burn and install it:
+
 ```
 git clone https://github.com/The-Cate-Tech/phosphor-burn.git
 ```
@@ -63,7 +82,7 @@ This makes a private environment in `~/.local/share/phosphor-burn`, puts `phosph
 `~/.local/bin`, and adds an app-grid launcher with its icon. It needs no root. Remove it with
 `bash scripts/uninstall.sh`.
 
-An AppImage is planned.
+An AppImage is next. Flathub is planned but not soon: see [decision D20](docs/DECISIONS.md).
 
 ## Use
 
@@ -132,7 +151,7 @@ script or, later, a local model can plan but not write a disc
 
 ## What is tested
 
-- 62 automated tests: parsing the drive's output, dependency licences, image building (including a file over 4 GiB
+- 68 automated tests: parsing the drive's output, dependency licences, image building (including a file over 4 GiB
   and 600 files with a small open-file limit), burning to a file, verifying, the command line,
   and the window.
 - **Real disc, first burn:** Rocky Linux 10.3, kernel 6.12, ASUS BW-16D1X-U (firmware A105),
@@ -141,9 +160,16 @@ script or, later, a local model can plan but not write a disc
   point where the disc switches layers, has unreadable patches of 32 to 64 blocks within about
   3,000 blocks after that point. Two spots failed on every read and others varied between reads.
   See [decision D18](docs/DECISIONS.md).
-- **Not tested:** a burn at a slower speed, a second drive reading that disc, Windows and macOS
-  reading a disc, other burners, 25 GB and 100 GB discs, BD-RE, other distributions, cancelling a
-  burn.
+- **Real disc, second burn (0.0.5):** same machine and drive, three GGUF files on an M-DISC.
+  Verify passed, and `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every
+  file OK (reported by the author). Whether those files reached the disc's second layer was not
+  recorded, so the layer-boundary problem from the first burn is not yet shown to be fixed.
+- **Debian 13 and Arch Linux:** in clean containers, the install script, `--version` and all 68
+  tests pass, including burning an image to a file with the distro's own xorriso and verifying it.
+  No real drive or disc was used on either.
+- **Not tested:** a full dual-layer burn that crosses the layer boundary at 4x, a second drive
+  reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
+  BD-RE, a real drive on Debian or Arch, cancelling a burn.
 
 Run the tests from a clone with `pip install -e ".[dev]"` and then `python -m pytest -q`. The
 burn tests need xorriso; on a machine with no display, set `QT_QPA_PLATFORM=offscreen` for the

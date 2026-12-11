@@ -10,12 +10,22 @@ share="${XDG_DATA_HOME:-$HOME/.local/share}"
 venv="$share/phosphor-burn/venv"
 bin="$HOME/.local/bin"
 
+# The install command for this system's package manager (Rocky/Fedora, Debian/Ubuntu, Arch).
+need() {
+    if command -v dnf >/dev/null; then echo "sudo dnf install $1"
+    elif command -v apt-get >/dev/null; then echo "sudo apt install $2"
+    elif command -v pacman >/dev/null; then echo "sudo pacman -S $3"
+    else echo "install $1 with your package manager"; fi
+}
+
 if ! command -v xorriso >/dev/null; then
-    echo "xorriso is missing. Install it with:  sudo dnf install xorriso" >&2
+    echo "xorriso is missing. Install it with:  $(need xorriso xorriso libisoburn)" >&2
     exit 1
 fi
-command -v python3 >/dev/null || { echo "python3 is missing" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "python3 is missing. Install it with:  $(need python3 python3 python)" >&2; exit 1; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python 3.11 or newer is needed" >&2; exit 1; }
+python3 -c 'import venv, ensurepip' 2>/dev/null || {
+    echo "Python's venv module is missing. Install it with:  $(need python3 python3-venv python)" >&2; exit 1; }
 
 python3 -m venv "$venv"
 "$venv/bin/pip" install --quiet --upgrade pip

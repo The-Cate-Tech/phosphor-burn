@@ -10,7 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Callable
 
-from .util import fmt_bytes
+from .util import fmt_bytes, install_hint
 
 BLOCK = 2048  # bytes per optical block
 
@@ -82,7 +82,7 @@ def run_xorriso(argv: list[str], timeout: int = 90) -> tuple[int, str]:
         cp = subprocess.run(["xorriso", *argv], capture_output=True, text=True, env=env,
                             timeout=timeout)
     except FileNotFoundError as exc:
-        raise MediaError("xorriso is not installed (sudo dnf install xorriso)") from exc
+        raise MediaError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
     except subprocess.TimeoutExpired as exc:
         raise MediaError("the drive did not answer in time") from exc
     return cp.returncode, (cp.stdout or "") + (cp.stderr or "")
@@ -161,7 +161,7 @@ def eject_disc(device: str = "/dev/sr0", runner=subprocess.run) -> None:
     try:
         cp = runner(["eject", device], capture_output=True, text=True, env=env, timeout=30)
     except FileNotFoundError as exc:
-        raise MediaError("the eject program is missing (sudo dnf install util-linux)") from exc
+        raise MediaError("the eject program is missing (" + install_hint("eject") + ")") from exc
     if cp.returncode != 0:
         msg = ((cp.stderr or "") + (cp.stdout or "")).strip().splitlines()
         raise MediaError("the drive would not open: " + (msg[-1] if msg else "unknown reason")

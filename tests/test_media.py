@@ -108,3 +108,14 @@ def test_eject_failure_is_explained():
         stderr = "eject: unable to eject"
     with pytest.raises(media.MediaError, match="would not open"):
         media.eject_disc("/dev/sr0", runner=lambda argv, **kw: R())
+
+
+def test_install_hint_follows_the_distro(tmp_path):
+    from phosphor_burn.core.util import install_hint
+    cases = {"ID=arch\n": "sudo pacman -S libisoburn",
+             'ID=ubuntu\nID_LIKE=debian\n': "sudo apt install xorriso",
+             'ID="rocky"\nID_LIKE="rhel centos fedora"\n': "sudo dnf install xorriso"}
+    for text, want in cases.items():
+        f = tmp_path / "os-release"
+        f.write_text(text)
+        assert install_hint("xorriso", str(f)) == want

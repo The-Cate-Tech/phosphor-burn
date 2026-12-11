@@ -23,7 +23,10 @@ DECISIONS.md.
 - **Burn and save images:** burn an ISO or UDF image; save the project as an image.
 - **Open discs (multisession):** add files to a disc later. Off by default, and never on
   M-DISC without a warning, because the media is write-once.
-- **Where people install from:** an AppImage like Phosphor's, then Flathub.
+- **Where people install from:** an AppImage like Phosphor's, built by GitHub Actions on each
+  tagged release. Then a local Flatpak build proven with a real burn, then Flathub, with the
+  manifest and submission done by the author (D20).
+- **Settle D18:** a burn of more than 25 GB at 4x on a dual-layer disc, then Verify.
 
 ## Later
 
@@ -33,7 +36,8 @@ DECISIONS.md.
 - **Chat with a local model:** talk to the app through Phosphor's engine and tools. The
   model can look up the drive, check whether a folder fits, stage files and propose a
   burn. It can never start one. See D4.
-- **Other distributions:** Arch and Debian, tested on real machines.
+- **Other distributions:** Debian 13 and Arch install and pass the tests in containers (0.1.0).
+  Still to do: a real burn on each.
 - **CD and DVD** support in the same window.
 
 ## Ideas, not yet decided

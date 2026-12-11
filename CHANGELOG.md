@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.1.0 (2026-12-11)
+
+- First release. A real M-DISC burn of three GGUF files passed Verify and an independent
+  `sha256sum -c` (D18 is still open: that burn may not have crossed the layer boundary).
+- Installs and passes all tests on Debian 13 and Arch as well as Rocky Linux 10.3 (tested in
+  clean containers, no real drive).
+- Messages about a missing tool give the right install command for the distro: dnf, apt or
+  pacman, with the right package name (`libisoburn` on Arch, `eject` on Debian).
+- `scripts/dev-install.sh` checks for Python's venv module, which Debian ships separately.
+- D20 records why Flathub comes after an AppImage.
+
 ## 0.0.5 (2026-12-11)
 
 - Burn no longer goes grey without saying why. A bar above the meter always says what to do next
