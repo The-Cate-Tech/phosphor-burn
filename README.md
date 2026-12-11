@@ -10,7 +10,7 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.0).** A second real burn, of three GGUF model files on an M-DISC, passed both
+**Status: early (0.1.1).** A second real burn, of three GGUF model files on an M-DISC, passed both
 the app's own Verify and an independent `sha256sum -c` against the checksums on the disc. The
 first burn did not: one file of eight could not be read just after the disc's second layer begins,
 and that problem is not yet explained (see [what is tested](#what-is-tested) and
@@ -46,8 +46,42 @@ drive the app are on the [roadmap](docs/ROADMAP.md).
 
 ## Install
 
-Needs Python 3.11 or newer and xorriso. Built on Rocky Linux 10.3 with GNOME; also installs on
-Debian 13 and Arch (see [what is tested](#what-is-tested)).
+### The AppImage (easiest)
+
+One file with its own Python and Qt. Nothing else is installed. It needs xorriso from your distro.
+
+Rocky Linux, RHEL, Fedora:
+
+```
+sudo dnf install xorriso
+```
+
+Debian, Ubuntu:
+
+```
+sudo apt install xorriso
+```
+
+Arch:
+
+```
+sudo pacman -S libisoburn
+```
+
+Then download the newest AppImage, make it runnable, and start it:
+
+```
+mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The-Cate-Tech/phosphor-burn/releases/latest/download/Phosphor-Burn-x86_64.AppImage && chmod +x Phosphor-Burn-x86_64.AppImage && ./Phosphor-Burn-x86_64.AppImage
+```
+
+Each [release](https://github.com/The-Cate-Tech/phosphor-burn/releases) also lists a `SHA256SUMS`
+file to check the download against, and the source of everything inside the AppImage.
+
+**Updating:** the AppImage carries update information. AppImageUpdate, and other tools that read
+it, replace it with the newest release and download only the parts that changed. Or download the
+link above again. The app itself never checks for updates or contacts the internet.
+
+### From source
 
 Install xorriso and Python's venv with one of these.
 
@@ -82,7 +116,7 @@ This makes a private environment in `~/.local/share/phosphor-burn`, puts `phosph
 `~/.local/bin`, and adds an app-grid launcher with its icon. It needs no root. Remove it with
 `bash scripts/uninstall.sh`.
 
-An AppImage is next. Flathub is planned but not soon: see [decision D20](docs/DECISIONS.md).
+Flathub is planned but not soon: see [decision D20](docs/DECISIONS.md).
 
 ## Use
 

@@ -273,3 +273,27 @@ then a Flathub submission written by the author, with the AI disclosure.
 Debian and Arch were tested in clean containers: install, launch and all tests pass. Package names
 for missing tools now follow the distro (`libisoburn` on Arch, `eject` as its own package on
 Debian).
+
+
+## D21. The AppImage brings its own Python and Qt, but not xorriso
+
+Status: decided. Recorded 2026-12-11.
+
+The AppImage holds CPython (python-build-standalone), PySide6-Essentials, pycdlib and Phosphor
+Burn, built the same way as Phosphor's. It does not hold xorriso, udisks, lsblk or eject.
+
+Why: those are the parts that talk to the drive and the system's disks. Every distro packages
+them, keeps them patched, and sets their device permissions. A bundled xorriso would be one
+more GPL binary to ship with its source and keep current. The app already names the right
+install command for the distro when one is missing.
+
+Updates: the AppImage carries `gh-releases-zsync` update information and every release has a
+`.zsync` file, so update tools download only the changed blocks. The app itself does not check
+for updates. That keeps it from contacting anything on the internet, which matters for an app
+that handles people's private files. A fixed link, `releases/latest/download/Phosphor-Burn-x86_64.AppImage`,
+always gives the newest.
+
+Built by GitHub Actions from each version tag (`.github/workflows/appimage.yml`). The workflow
+refuses a tag that does not match `__version__`, and tests the AppImage it built (build an
+image, burn it to a file, verify) before publishing. Tested by hand on clean Debian 13 and Arch
+containers: the window starts, and a burn to a file verifies.

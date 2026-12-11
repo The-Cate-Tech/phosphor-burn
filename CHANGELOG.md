@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.1.1 (2026-12-11)
+
+- AppImage: one file with its own Python and Qt, no install. Built and published by GitHub
+  Actions for every version tag, which also tests it by building, burning to a file and verifying.
+  It was also run on clean Debian 13 and Arch: the window starts, and a burn to a file verifies.
+- Updates: the AppImage carries update information and each release has a `.zsync` file, so
+  AppImageUpdate and similar tools update it in place, downloading only what changed. A fixed
+  link always gives the newest: `releases/latest/download/Phosphor-Burn-x86_64.AppImage`.
+- xorriso still comes from the distro and is not bundled (D21).
+- The menu entry's categories are now AudioVideo and DiscBurning, as the desktop-entry spec
+  expects.
+
 ## 0.1.0 (2026-12-11)
 
 - First release. A real M-DISC burn of three GGUF files passed Verify and an independent

@@ -23,8 +23,7 @@ DECISIONS.md.
 - **Burn and save images:** burn an ISO or UDF image; save the project as an image.
 - **Open discs (multisession):** add files to a disc later. Off by default, and never on
   M-DISC without a warning, because the media is write-once.
-- **Where people install from:** an AppImage like Phosphor's, built by GitHub Actions on each
-  tagged release. Then a local Flatpak build proven with a real burn, then Flathub, with the
+- **Where people install from:** the AppImage is done (0.1.1, D21). Then a local Flatpak build proven with a real burn, then Flathub, with the
   manifest and submission done by the author (D20).
 - **Settle D18:** a burn of more than 25 GB at 4x on a dual-layer disc, then Verify.
 
