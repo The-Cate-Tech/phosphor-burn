@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+import os
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+
+pytest.importorskip("PySide6")
+from PySide6.QtWidgets import QApplication
+
+from phosphor_burn.core import Media
+from phosphor_burn.ui.meter import CapacityMeter, level
+from phosphor_burn.ui.window import MainWindow
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def wait(app, cond, secs=60):
+    end = time.time() + secs
+    while time.time() < end:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_meter_levels():
+    assert level(0.5) == "green" and level(0.8) == "amber" and level(0.95) == "red" and level(1.01) == "over"
+
+
+def test_meter_text(app):
+    m = CapacityMeter()
+    m.set_values(10 * 1024 ** 3, 40 * 1024 ** 3)
+    assert "25.0%" in m.text() and "free" in m.text()
+    m.set_values(41 * 1024 ** 3, 40 * 1024 ** 3)
+    assert "OVER" in m.text()
+
+
+def test_real_burn_is_blocked_without_a_blank_disc(app, tree):
+    w = MainWindow()
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    assert not w.btn_burn.isEnabled()
+    w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "closed", 100)
+    w.refresh()
+    assert not w.btn_burn.isEnabled()
+    w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
+    w.refresh()
+    assert w.btn_burn.isEnabled()
+    w.confirm_burn = lambda text: False
+    w.start_burn()
+    assert "Nothing was written" in w.status.text()
+
+
+def test_too_big_disables_burn(app, tree):
+    w = MainWindow()
+    w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 100)
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    assert not w.btn_burn.isEnabled() and "Too much" in w.status.text()
+
+
+def test_test_mode_burn_end_to_end(app, tree, tmp_path):
+    w = MainWindow(test_target=str(tmp_path / "out"))
+    w.add_paths([str(tree / "models"), str(tree / "notes.txt")])
+    assert wait(app, lambda: len(w.scans) == 2)
+    assert w.btn_burn.isEnabled()
+    w.confirm_burn = lambda text: True
+    w.start_burn()
+    assert wait(app, lambda: not w.busy and "Test finished" in w.status.text(), 120), w.status.text()
+    assert "all 3 files match" in w.status.text()
+    assert (tmp_path / "out" / "test-disc.img").exists()
+
+
+def test_remove_and_clear(app, tree):
+    w = MainWindow(test_target="/tmp/x")
+    w.add_paths([str(tree / "notes.txt")])
+    assert wait(app, lambda: len(w.scans) == 1)
+    w.disc.topLevelItem(0).setSelected(True)
+    w.remove_selected()
+    assert not w.project.entries and not w.scans and w.meter.used == 0
+
+
+def test_screenshot(app, tree, tmp_path):
+    for look in ("modern", "crt"):
+        w = MainWindow(look=look, test_target=str(tmp_path / "o"))
+        w.show()
+        w.add_paths([str(tree)])
+        wait(app, lambda: len(w.scans) == 1)
+        w.grab().save(f"/tmp/pb-{look}.png")
+
+
+def test_navigation_and_history(app, tree, tmp_path):
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    assert w.navigate(str(tree))
+    assert w.path_edit.text() == str(tree.resolve())
+    assert w.navigate(str(tree / "models"))
+    w.go_up()
+    assert w.path_edit.text() == str(tree.resolve())
+    w.go_back()
+    assert w.path_edit.text() == str((tree / "models").resolve())
+    assert not w.navigate(str(tree / "notes.txt"))
+    assert "not a folder" in w.status.text()
+
+
+def test_places_mount_on_click(app, tree, tmp_path, monkeypatch):
+    from phosphor_burn.core import Place
+    from phosphor_burn.ui import window as wm
+
+    drive = tmp_path / "llms"
+    drive.mkdir()
+    state = {"mounted": False}
+
+    def fake_places():
+        return [Place("Home", "folder", str(tmp_path)),
+                Place("LLMs", "drive", str(drive) if state["mounted"] else None, "/dev/sda1", 4 * 10 ** 12, "ext4")]
+
+    def fake_mount(dev, known):
+        assert dev == "/dev/sda1"
+        state["mounted"] = True
+        return str(drive)
+
+    monkeypatch.setattr(wm, "list_places", fake_places)
+    monkeypatch.setattr(wm, "mount_device", fake_mount)
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    assert wait(app, lambda: w.places_list.count() == 2)
+    assert "click to mount" in w.places_list.item(1).text()
+    w._place_clicked(w.places_list.item(1))
+    assert wait(app, lambda: w.path_edit.text() == str(drive.resolve()))
+    assert wait(app, lambda: "click to mount" not in w.places_list.item(1).text())
+
+
+def test_disc_size_follows_the_disc_unless_you_chose_one(app, tree, tmp_path, monkeypatch):
+    from phosphor_burn.ui import window as wm
+    dl = Media("/dev/sr0", "ASUS", "BD-R sequential recording", "blank", 24438784)
+    monkeypatch.setattr(wm, "detect", lambda dev: dl)
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    assert wait(app, lambda: w.media.has_disc)
+    assert w.size_combo.currentText() == wm.FROM_DRIVE
+    assert round(w.capacity()[0] / 1024 ** 3, 1) == 46.6
+    w.size_combo.setCurrentText("BD-R 25 GB")
+    w.size_combo.activated.emit(w.size_combo.currentIndex())
+    w.detect_disc()
+    assert wait(app, lambda: not w.busy)
+    assert w.size_combo.currentText() == "BD-R 25 GB"
+
+
+def test_no_disc_is_not_an_error_on_startup(app, tmp_path, monkeypatch):
+    from phosphor_burn.core import MediaError
+    from phosphor_burn.ui import window as wm
+
+    def boom(dev):
+        raise MediaError("xorriso is not installed")
+    monkeypatch.setattr(wm, "detect", boom)
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    assert wait(app, lambda: "No disc information" in w.disc_label.text())
+    assert not w.status.text().startswith("Problem")
+
+
+def test_context_menu_adds_to_disc(app, tree, tmp_path, monkeypatch):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QMenu
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    w.show()
+    w.navigate(str(tree))
+    notes = str(tree.resolve() / "notes.txt")
+    assert wait(app, lambda: w.model.index(notes).isValid(), 10)
+    idx = w.model.index(notes)
+    w.files.setCurrentIndex(idx)
+    menu = w.build_files_menu(w.files.visualRect(idx).center())
+    acts = {a.text(): a for a in menu.actions()}
+    assert "Add to disc" in acts and acts["Add to disc"].isEnabled()
+    acts["Add to disc"].trigger()
+    assert [e.name for e in w.project.entries] == ["notes.txt"]
+
+
+def test_drop_outline_and_drag_badge(app):
+    from PySide6.QtCore import QMimeData, QPoint, QUrl, Qt
+    from PySide6.QtGui import QDragEnterEvent
+    w = MainWindow(test_target="/tmp/x")
+    w.show()
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile("/tmp")])
+    ev = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+    w.disc.dragEnterEvent(ev)
+    assert w.disc.dropping and ev.isAccepted()
+    from PySide6.QtGui import QDragLeaveEvent
+    w.disc.dragLeaveEvent(QDragLeaveEvent())
+    assert not w.disc.dropping
+    pm = w.files.drag_badge(3, "x")
+    assert pm.width() > 40
+    bad = QMimeData()
+    bad.setText("not a file")
+    ev2 = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, bad, Qt.LeftButton, Qt.NoModifier)
+    w.disc.dragEnterEvent(ev2)
+    assert not w.disc.dropping
+
+
+def test_disc_menu_removes(app, tree, tmp_path):
+    from PySide6.QtCore import QPoint
+    w = MainWindow(test_target=str(tmp_path / "o"))
+    w.add_paths([str(tree / "notes.txt")])
+    assert wait(app, lambda: len(w.scans) == 1)
+    w.disc.topLevelItem(0).setSelected(True)
+    acts = {a.text(): a for a in w.build_disc_menu(QPoint(1, 1)).actions()}
+    assert acts["Remove from disc"].isEnabled()
+    acts["Remove from disc"].trigger()
+    assert not w.project.entries

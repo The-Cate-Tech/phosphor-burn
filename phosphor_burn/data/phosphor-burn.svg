@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Phosphor Burn</title>
+  <!-- Phosphor Burn's icon: Phosphor's CRT with a green P on red fire, and the same amber power light.
+       Copyright (C) 2026 Dennis Godowsky. See TRADEMARKS.md.
+       Plain SVG (no filters, no patterns) so Qt, KDE, GNOME and browsers draw it alike. -->
+  <defs>
+    <linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a352b"/>
+      <stop offset="0.55" stop-color="#24211b"/>
+      <stop offset="1" stop-color="#15130f"/>
+    </linearGradient>
+    <radialGradient id="tube" cx="0.5" cy="0.6" r="0.75">
+      <stop offset="0" stop-color="#2a0d07"/>
+      <stop offset="0.7" stop-color="#150703"/>
+      <stop offset="1" stop-color="#080302"/>
+    </radialGradient>
+    <radialGradient id="sheen" cx="0.3" cy="0.18" r="0.55">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="led" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb84a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffb84a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fl" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ff3d1f" stop-opacity="0.95"/>
+      <stop offset="0.55" stop-color="#ff8a1f" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffd23a" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffb02e" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#fff2a8" stop-opacity="0.8"/>
+    </linearGradient>
+    <radialGradient id="heat" cx="0.5" cy="1" r="0.8">
+      <stop offset="0" stop-color="#ff5a1f" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="glass"><rect x="30" y="28" width="196" height="178" rx="38"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bezel)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="50.5" fill="none" stroke="#5a5243" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="26" y="24" width="204" height="186" rx="42" fill="#0a0907"/>
+  <rect x="30" y="28" width="196" height="178" rx="38" fill="url(#tube)"/>
+  <g clip-path="url(#glass)">
+  <rect x="30" y="28" width="196" height="178" fill="url(#heat)"/>
+    <path d="M34.0 206.0 C34.0 155.6 49.1 140.0 44.0 86.0 C55.6 131.6 78.0 158.0 78.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M56.0 206.0 C56.0 138.8 79.5 118.0 86.8 46.0 C89.1 106.8 108.0 142.0 108.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M94.0 206.0 C94.0 152.2 112.5 135.6 111.6 78.0 C120.2 126.6 142.0 154.8 142.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M123.0 206.0 C123.0 140.5 148.3 120.2 157.8 50.0 C158.5 109.3 177.0 143.6 177.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M158.0 206.0 C158.0 150.6 181.6 133.4 192.6 74.0 C191.0 124.2 206.0 153.2 206.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M188.0 206.0 C188.0 165.7 208.5 153.2 219.5 110.0 C216.6 146.5 228.0 167.6 228.0 206.0 Z" fill="url(#fl)"/>
+  <path d="M188.0 160.0 C188.0 124.7 205.0 113.8 213.4 76.0 C211.8 107.9 222.0 126.4 222.0 160.0 Z" fill="url(#fl)"/>
+  <path d="M51.0 150.0 C51.0 119.8 62.0 110.4 60.2 78.0 C66.7 105.4 81.0 121.2 81.0 150.0 Z" fill="url(#fl)"/>
+    <path d="M67.0 206.0 C67.0 162.3 80.7 148.8 85.1 102.0 C86.2 141.5 97.0 164.4 97.0 206.0 Z" fill="url(#core)"/>
+  <path d="M134.0 206.0 C134.0 159.0 149.3 144.4 155.6 94.0 C155.4 136.6 166.0 161.2 166.0 206.0 Z" fill="url(#core)"/>
+  <path d="M104.0 206.0 C104.0 170.7 114.9 159.8 114.6 122.0 C119.5 153.9 132.0 172.4 132.0 206.0 Z" fill="url(#core)"/>
+  <path d="M168.0 206.0 C168.0 171.6 181.6 160.9 187.7 124.0 C187.1 155.2 196.0 173.2 196.0 206.0 Z" fill="url(#core)"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#020a05" stroke-width="40" stroke-opacity="0.85" stroke-linejoin="round" stroke-linecap="butt"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#33ff8a" stroke-width="52" stroke-opacity="0.06" stroke-linejoin="round" stroke-linecap="butt"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#33ff8a" stroke-width="44" stroke-opacity="0.09" stroke-linejoin="round" stroke-linecap="butt"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#33ff8a" stroke-width="37" stroke-opacity="0.14" stroke-linejoin="round" stroke-linecap="butt"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#33ff8a" stroke-width="28" stroke-linejoin="round" stroke-linecap="butt"/>
+  <path d="M95 178 V72 H137 A32 32 0 0 1 137 136 H95" fill="none" stroke="#b8f5c8" stroke-width="6" stroke-opacity="0.45" stroke-linejoin="round" stroke-linecap="butt"/>
+    <path d="M36.0 208.0 C36.0 186.2 47.7 179.4 45.8 156.0 C52.7 175.8 68.0 187.2 68.0 208.0 Z" fill="url(#fl)"/>
+  <path d="M89.0 208.0 C89.0 188.7 102.0 182.7 104.9 162.0 C107.4 179.5 119.0 189.6 119.0 208.0 Z" fill="url(#fl)"/>
+  <path d="M150.0 208.0 C150.0 187.0 164.3 180.5 168.5 158.0 C170.2 177.0 182.0 188.0 182.0 208.0 Z" fill="url(#fl)"/>
+  <path d="M200.0 208.0 C200.0 189.5 213.2 183.8 218.4 164.0 C218.6 180.7 228.0 190.4 228.0 208.0 Z" fill="url(#fl)"/>
+  <g fill="#000000" fill-opacity="0.05">
+    <rect x="30" y="31" width="196" height="1.6"/>
+    <rect x="30" y="35" width="196" height="1.6"/>
+    <rect x="30" y="39" width="196" height="1.6"/>
+    <rect x="30" y="43" width="196" height="1.6"/>
+    <rect x="30" y="47" width="196" height="1.6"/>
+    <rect x="30" y="51" width="196" height="1.6"/>
+    <rect x="30" y="55" width="196" height="1.6"/>
+    <rect x="30" y="59" width="196" height="1.6"/>
+    <rect x="30" y="63" width="196" height="1.6"/>
+    <rect x="30" y="67" width="196" height="1.6"/>
+    <rect x="30" y="71" width="196" height="1.6"/>
+    <rect x="30" y="75" width="196" height="1.6"/>
+    <rect x="30" y="79" width="196" height="1.6"/>
+    <rect x="30" y="83" width="196" height="1.6"/>
+    <rect x="30" y="87" width="196" height="1.6"/>
+    <rect x="30" y="91" width="196" height="1.6"/>
+    <rect x="30" y="95" width="196" height="1.6"/>
+    <rect x="30" y="99" width="196" height="1.6"/>
+    <rect x="30" y="103" width="196" height="1.6"/>
+    <rect x="30" y="107" width="196" height="1.6"/>
+    <rect x="30" y="111" width="196" height="1.6"/>
+    <rect x="30" y="115" width="196" height="1.6"/>
+    <rect x="30" y="119" width="196" height="1.6"/>
+    <rect x="30" y="123" width="196" height="1.6"/>
+    <rect x="30" y="127" width="196" height="1.6"/>
+    <rect x="30" y="131" width="196" height="1.6"/>
+    <rect x="30" y="135" width="196" height="1.6"/>
+    <rect x="30" y="139" width="196" height="1.6"/>
+    <rect x="30" y="143" width="196" height="1.6"/>
+    <rect x="30" y="147" width="196" height="1.6"/>
+    <rect x="30" y="151" width="196" height="1.6"/>
+    <rect x="30" y="155" width="196" height="1.6"/>
+    <rect x="30" y="159" width="196" height="1.6"/>
+    <rect x="30" y="163" width="196" height="1.6"/>
+    <rect x="30" y="167" width="196" height="1.6"/>
+    <rect x="30" y="171" width="196" height="1.6"/>
+    <rect x="30" y="175" width="196" height="1.6"/>
+    <rect x="30" y="179" width="196" height="1.6"/>
+    <rect x="30" y="183" width="196" height="1.6"/>
+    <rect x="30" y="187" width="196" height="1.6"/>
+    <rect x="30" y="191" width="196" height="1.6"/>
+    <rect x="30" y="195" width="196" height="1.6"/>
+    <rect x="30" y="199" width="196" height="1.6"/>
+    <rect x="30" y="203" width="196" height="1.6"/>
+  </g>
+  <rect x="30" y="28" width="196" height="178" fill="url(#sheen)"/>
+  </g>
+  <circle cx="206" cy="229" r="13" fill="url(#led)"/>
+  <circle cx="206" cy="229" r="5.5" fill="#ffb84a"/>
+  <circle cx="204.5" cy="227.5" r="1.8" fill="#fff3d6" fill-opacity="0.8"/>
+</svg>

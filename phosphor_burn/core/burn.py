@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+"""Write a finished disc image to a drive with xorriso.
+
+A burn cannot be undone (D4), so burn_image() refuses to run unless the caller passes
+confirmed=True, and only a person clicking a confirm dialog (or typing the CLI's explicit
+flag) should ever make that True. Nothing a model or script proposes may set it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from collections import deque
+from pathlib import Path
+
+from .media import Media
+from .util import MIB, ProgressFn, no_progress
+
+DEVICE_RE = re.compile(r"^(/dev/[A-Za-z0-9_./-]+|stdio:/[^\x00\n]+)$")
+UPDATE_RE = re.compile(r"UPDATE\s*:\s*(\d+) of\s+(\d+) MB written")
+
+
+class ConfirmationRequired(Exception):
+    pass
+
+
+class BurnError(Exception):
+    pass
+
+
+def check_fits(image: Path | str, media: Media) -> None:
+    size = os.path.getsize(image)
+    if not media.has_disc:
+        raise BurnError("there is no disc in the drive")
+    if not media.is_blank:
+        raise BurnError("the disc is not blank. Phosphor Burn only writes blank discs.")
+    if size > media.capacity_bytes:
+        raise BurnError(
+            f"the image is {size / 1024 ** 3:.2f} GiB but the disc holds "
+            f"{media.capacity_bytes / 1024 ** 3:.2f} GiB. Remove some files.")
+
+
+def burn_command(image: Path | str, device: str, eject: bool = True) -> list[str]:
+    if not DEVICE_RE.match(device):
+        raise BurnError(f"{device!r} is not a drive path")
+    cmd = ["xorriso", "-as", "cdrecord", "-v", f"dev={device}"]
+    if eject:
+        cmd.append("-eject")
+    cmd.append(str(image))
+    return cmd
+
+
+def _lines(stream):
+    """Split xorriso's output on both \\n and \\r, since progress is redrawn in place."""
+    buf = b""
+    while chunk := stream.read(256):
+        buf += chunk
+        while True:
+            m = re.search(rb"[\r\n]", buf)
+            if not m:
+                break
+            line, buf = buf[:m.start()], buf[m.end():]
+            if line.strip():
+                yield line.decode("utf-8", "replace").strip()
+    if buf.strip():
+        yield buf.decode("utf-8", "replace").strip()
+
+
+def burn_image(image: Path | str, device: str, *, confirmed: bool, eject: bool = True,
+               progress: ProgressFn = no_progress) -> None:
+    if confirmed is not True:
+        raise ConfirmationRequired("a burn must be confirmed by a person")
+    cmd = burn_command(image, device, eject)
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, LC_ALL="C"))
+    except FileNotFoundError as exc:
+        raise BurnError("xorriso is not installed (sudo dnf install xorriso)") from exc
+    tail: deque[str] = deque(maxlen=12)
+    for line in _lines(proc.stdout):
+        tail.append(line)
+        m = UPDATE_RE.search(line)
+        if m:
+            progress("burn", int(m.group(1)) * MIB, int(m.group(2)) * MIB)
+    rc = proc.wait()
+    failed = any("FAILURE" in ln for ln in tail)
+    if rc != 0 or failed:
+        raise BurnError("xorriso reported a failure: " + " | ".join(tail))
+    total = os.path.getsize(image)
+    progress("burn", total, total)

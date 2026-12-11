@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+# Installs Phosphor Burn for the current user. No root needed except for xorriso itself.
+# Run from the project folder:  bash scripts/dev-install.sh
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+share="${XDG_DATA_HOME:-$HOME/.local/share}"
+venv="$share/phosphor-burn/venv"
+bin="$HOME/.local/bin"
+
+if ! command -v xorriso >/dev/null; then
+    echo "xorriso is missing. Install it with:  sudo dnf install xorriso" >&2
+    exit 1
+fi
+command -v python3 >/dev/null || { echo "python3 is missing" >&2; exit 1; }
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "Python 3.11 or newer is needed" >&2; exit 1; }
+
+python3 -m venv "$venv"
+"$venv/bin/pip" install --quiet --upgrade pip
+"$venv/bin/pip" install --quiet --upgrade "$here"
+
+mkdir -p "$bin"
+ln -sf "$venv/bin/phosphor-burn" "$bin/phosphor-burn"
+
+mkdir -p "$share/icons/hicolor/scalable/apps" "$share/icons/hicolor/256x256/apps" \
+         "$share/icons/hicolor/48x48/apps" "$share/applications"
+cp "$here/data/phosphor-burn.svg" "$share/icons/hicolor/scalable/apps/phosphor-burn.svg"
+cp "$here/data/phosphor-burn-256.png" "$share/icons/hicolor/256x256/apps/phosphor-burn.png"
+cp "$here/data/phosphor-burn-48.png" "$share/icons/hicolor/48x48/apps/phosphor-burn.png"
+sed "s|^Exec=.*|Exec=$bin/phosphor-burn|" "$here/data/phosphor-burn.desktop" > "$share/applications/phosphor-burn.desktop"
+
+gtk-update-icon-cache -f -t "$share/icons/hicolor" >/dev/null 2>&1 || true
+update-desktop-database "$share/applications" >/dev/null 2>&1 || true
+
+echo "Installed. Open Phosphor Burn from the app grid, or run:  phosphor-burn"
+echo "Safe practice run that writes a file instead of a disc:  phosphor-burn --test-mode"
