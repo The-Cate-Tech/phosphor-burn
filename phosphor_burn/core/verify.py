@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import os
@@ -35,6 +36,14 @@ class VerifyResult:
         if self.ok:
             return f"all {self.checked} files match their checksums"
         return f"{len(self.bad)} of {self.checked} files FAILED: " + "; ".join(self.bad[:5])
+
+
+def describe_read_error(exc: OSError) -> str:
+    """An I/O error is not a checksum failure: the drive could not read the disc at all there."""
+    if exc.errno == errno.EIO:
+        return ("unreadable: the drive could not read part of this file. That is a disc or drive "
+                "problem, and the file on the disc is not trustworthy")
+    return f"cannot be read ({exc.strerror})"
 
 
 def parse_manifest(data: bytes) -> dict[str, str]:
@@ -75,10 +84,10 @@ def verify_tree(root: Path | str, progress: ProgressFn = no_progress) -> VerifyR
                     done += len(chunk)
                     progress("verify", done, total)
         except OSError as exc:
-            bad.append(f"{rel}: {exc.strerror}")
+            bad.append(f"{rel}: {describe_read_error(exc)}")
             continue
         if h.hexdigest() != want:
-            bad.append(f"{rel}: checksum differs")
+            bad.append(f"{rel}: checksum differs, the data read back is not what was written")
     progress("verify", total, total)
     return VerifyResult(ok=not bad, checked=len(expected), bad=bad)
 

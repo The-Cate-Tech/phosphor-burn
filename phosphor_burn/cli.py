@@ -95,7 +95,7 @@ def cmd_burn(args) -> int:
     if not args.device.startswith("stdio:"):
         check_fits(args.image, detect(args.device))
     burn_image(args.image, args.device, confirmed=True, eject=not args.no_eject,
-               progress=_progress(args))
+               speed=args.speed, progress=_progress(args))
     _emit(args, {"burned": str(args.image), "device": args.device}, f"burned {args.image}")
     return 0
 
@@ -148,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("image")
     sp.add_argument(CONFIRM_FLAG, dest="yes_burn_this_disc", action="store_true")
     sp.add_argument("--no-eject", action="store_true")
+    sp.add_argument("--speed", default="auto",
+                    help="auto, or Blu-ray speed such as 4b (the drive may treat it as a hint)")
     sp.set_defaults(fn=cmd_burn)
 
     sp = sub.add_parser("verify", help="check a disc, mounted folder or image against SHA256SUMS")

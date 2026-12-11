@@ -10,9 +10,13 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.0.3).** It has burned and verified a disc on its author's machine (Rocky
-Linux 10.3, ASUS BW-16D1X-U, 50 GB BD-R DL). Windows readability, other drives and other
-distributions are untested. See [what is tested](#what-is-tested).
+**Status: early (0.0.5). Not yet shown to burn a disc that reads back perfectly.** The first real
+burn (Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB) wrote a disc that mounts
+and reads as UDF, and 7 of its 8 files matched their checksums. The eighth could not be read in a
+few small patches just after the disc's second layer begins. Whether that is the disc, the drive or
+the burn is still being investigated, and a slower burn speed is the next test. Windows
+readability, other drives and other distributions are untested. See
+[what is tested](#what-is-tested) and [decision D18](docs/DECISIONS.md).
 
 ## What it does
 
@@ -21,11 +25,18 @@ distributions are untested. See [what is tested](#what-is-tested).
   choose Add to disc.
 - **Fill meter.** Shows how much of the disc the burn will use, measured against the exact size
   the drive reports for the inserted disc. Green below 75%, amber to 92%, red above, and the
-  Burn button stays off if it won't fit.
+  bar above it says how much to remove if it will not fit.
 - **UDF discs.** The disc is UDF 2.60 with ISO 9660 and Rock Ridge beside it, so Linux reads it
   and Windows should. Files over 4 GiB (model files, video) work.
 - **Checksums on the disc.** A `SHA256SUMS` file goes on every disc. After the burn, *Verify
-  disc* reads every file back and compares.
+  disc* reads every file back and compares. A file the drive can't read is reported as unreadable
+  (a disc or drive problem), separately from a file whose checksum differs.
+- **Knows what is in the drive.** Shows the media type, says plainly when a disc is write-once
+  (BD-R, M-DISC), and asks you to tick that you understand, in the confirm dialog, before it will
+  burn one. Burn speed is a setting, 4x by default.
+- **Always says what's next.** A bar above the meter tells you the next step or what is in the
+  way (no disc, a disc that already has data, too much to fit), with a button that fixes it where
+  it can (Check disc now, Eject disc). It notices a disc going in by itself.
 - **Looks like Phosphor.** `modern` and `crt` looks, with the same colours.
 - **Command line** for scripts, with `--json`.
 - **Test mode.** `phosphor-burn --test-mode` runs the whole thing against a file, so you can
@@ -58,8 +69,9 @@ An AppImage is planned.
 
 Open Phosphor Burn from the app grid, or run `phosphor-burn`.
 
-1. Put a **blank** disc in the drive and click **Check disc**. The size follows the disc.
-2. Add files or folders.
+1. Drag files or folders from the left onto the disc on the right (or right-click, Add to disc).
+2. Put a **blank** disc in the drive. The app notices it and the size follows the disc. The bar
+   above the meter says what to do if anything is in the way.
 3. Set a label if you want one (letters, digits, `_` and `-`).
 4. Press **Burn** and confirm. The disc ejects when it is done.
 5. Put the disc back in and press **Verify disc**.
@@ -94,6 +106,9 @@ type `--yes-burn-this-disc`.
 ## Read this before burning
 
 - **A burn cannot be undone,** and M-DISC is permanent. Test on a rewritable BD-RE first.
+  M-DISC is only sold as write-once BD-R, so there is no rewritable M-DISC to practise on.
+- **Always run Verify.** Reading the disc back is the only proof it worked. On the author's first
+  burn it found a file the drive could not read, which mounting and browsing the disc never showed.
 - **Nothing is encrypted.** Anyone with the disc can read everything on it. Keep keys, tokens,
   `.env` files and password stores off it unless you have encrypted them yourself.
 - **Only blank discs are written.** Adding to a used disc (multisession) isn't supported yet.
@@ -117,13 +132,18 @@ script or, later, a local model can plan but not write a disc
 
 ## What is tested
 
-- 56 automated tests: parsing the drive's output, dependency licences, image building (including a file over 4 GiB
+- 62 automated tests: parsing the drive's output, dependency licences, image building (including a file over 4 GiB
   and 600 files with a small open-file limit), burning to a file, verifying, the command line,
   and the window.
-- **Real disc:** burned and read back with matching checksums on Rocky Linux 10.3, kernel
-  6.12, ASUS BW-16D1X-U (firmware A105), 50 GB BD-R DL, read as UDF.
-- **Not tested:** Windows and macOS reading the disc, other burners, 25 GB and 100 GB discs,
-  BD-RE, other distributions, Wayland-versus-X11 differences, cancelling a burn.
+- **Real disc, first burn:** Rocky Linux 10.3, kernel 6.12, ASUS BW-16D1X-U (firmware A105),
+  Verbatim M-DISC BD-R DL 50 GB, burned at the drive's default (maximum) speed. The disc mounts as
+  UDF and 7 of 8 files (about 30 GiB) matched their checksums. One 7 GiB file, which straddles the
+  point where the disc switches layers, has unreadable patches of 32 to 64 blocks within about
+  3,000 blocks after that point. Two spots failed on every read and others varied between reads.
+  See [decision D18](docs/DECISIONS.md).
+- **Not tested:** a burn at a slower speed, a second drive reading that disc, Windows and macOS
+  reading a disc, other burners, 25 GB and 100 GB discs, BD-RE, other distributions, cancelling a
+  burn.
 
 Run the tests from a clone with `pip install -e ".[dev]"` and then `python -m pytest -q`. The
 burn tests need xorriso; on a machine with no display, set `QT_QPA_PLATFORM=offscreen` for the

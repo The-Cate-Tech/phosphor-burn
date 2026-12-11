@@ -2,4 +2,4 @@
 # Copyright (C) 2026 Dennis Godowsky
 """Phosphor Burn: drag, drop and burn data to Blu-ray and M-DISC on Linux."""
 
-__version__ = "0.0.3"
+__version__ = "0.0.5"

@@ -61,3 +61,32 @@ def test_a_failed_burn_raises(tmp_path):
     img.write_bytes(b"\0" * 4096)
     with pytest.raises(BurnError):
         burn_image(img, "stdio:/nonexistent-dir/disc.img", confirmed=True, eject=False)
+
+
+def test_speed_is_validated_and_passed_through():
+    assert "speed=4b" in burn_command("x.img", "/dev/sr0", speed="4b")
+    assert not any(a.startswith("speed=") for a in burn_command("x.img", "/dev/sr0", speed="auto"))
+    assert not any(a.startswith("speed=") for a in burn_command("x.img", "/dev/sr0"))
+    for bad in ("4", "fast", "4b; rm -rf /", "-4b", "100b", "b4"):
+        with pytest.raises(BurnError):
+            burn_command("x.img", "/dev/sr0", speed=bad)
+
+
+@needs_xorriso
+def test_burn_accepts_a_speed(tree, tmp_path):
+    p = DiscProject("SPD")
+    p.add(tree)
+    img = tmp_path / "in.img"
+    build_image(p, img)
+    target = tmp_path / "disc.img"
+    burn_image(img, f"stdio:{target}", confirmed=True, eject=False, speed="4b")
+    assert verify_image(target).ok
+
+
+def test_write_once_detection():
+    bdr = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 10)
+    bdre = Media("/dev/sr0", "d", "BD-RE", "blank", 10)
+    assert bdr.write_once and not bdre.write_once
+    assert not Media("/dev/sr0").write_once
+    assert not Media("stdio:/x", "d", "stdio file, overwriteable", "blank", 10).write_once
+    assert "write-once" in bdr.describe() and "write-once" not in bdre.describe()

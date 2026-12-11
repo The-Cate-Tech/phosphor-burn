@@ -19,6 +19,8 @@ from .media import Media
 from .util import MIB, ProgressFn, no_progress
 
 DEVICE_RE = re.compile(r"^(/dev/[A-Za-z0-9_./-]+|stdio:/[^\x00\n]+)$")
+SPEED_RE = re.compile(r"^(?:0|[1-9][0-9]?[bB])$")
+SPEEDS = ("auto", "2b", "4b", "6b", "8b")
 UPDATE_RE = re.compile(r"UPDATE\s*:\s*(\d+) of\s+(\d+) MB written")
 
 
@@ -42,10 +44,17 @@ def check_fits(image: Path | str, media: Media) -> None:
             f"{media.capacity_bytes / 1024 ** 3:.2f} GiB. Remove some files.")
 
 
-def burn_command(image: Path | str, device: str, eject: bool = True) -> list[str]:
+def burn_command(image: Path | str, device: str, eject: bool = True,
+                 speed: str | None = None) -> list[str]:
+    """speed is "4b" (4x Blu-ray), or None / "auto" to let the drive decide. The drive may
+    treat it only as a hint."""
     if not DEVICE_RE.match(device):
         raise BurnError(f"{device!r} is not a drive path")
     cmd = ["xorriso", "-as", "cdrecord", "-v", f"dev={device}"]
+    if speed and speed != "auto":
+        if not SPEED_RE.match(speed):
+            raise BurnError(f"{speed!r} is not a speed (use for example 4b)")
+        cmd.append(f"speed={speed.lower()}")
     if eject:
         cmd.append("-eject")
     cmd.append(str(image))
@@ -69,10 +78,10 @@ def _lines(stream):
 
 
 def burn_image(image: Path | str, device: str, *, confirmed: bool, eject: bool = True,
-               progress: ProgressFn = no_progress) -> None:
+               speed: str | None = None, progress: ProgressFn = no_progress) -> None:
     if confirmed is not True:
         raise ConfirmationRequired("a burn must be confirmed by a person")
-    cmd = burn_command(image, device, eject)
+    cmd = burn_command(image, device, eject, speed)
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 env=dict(os.environ, LC_ALL="C"))

@@ -34,6 +34,10 @@ QLabel {{ background: transparent; }}
 QLabel#dim {{ color: {t['DIM']}; }}
 QLabel#h {{ color: {t['ACCENT']}; font-weight: 600; }}
 QFrame#card {{ background: {t['PANEL_FACE']}; border: 1px solid {t['PANEL_EDGE']}; border-radius: 8px; }}
+QFrame#hint {{ background: {t['INPUT_BG']}; border: 1px solid {t['PANEL_EDGE']}; border-left: 4px solid {t['ACCENT']}; border-radius: 6px; }}
+QFrame#hint[kind="warn"] {{ border-left-color: {t['AMBER']}; }}
+QFrame#hint[kind="ok"] {{ border-left-color: {t['GREEN']}; }}
+QLabel#hinttext {{ color: {t['INPUT_FG']}; font-size: 14px; }}
 QPushButton {{ background: {t['BTN_TOP']}; border: 1px solid {t['BTN_EDGE']}; border-radius: 6px;
     padding: 6px 14px; color: {t['LABEL']}; }}
 QPushButton:hover {{ border-color: {t['ACCENT']}; }}

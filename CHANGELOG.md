@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.0.5 (2026-12-11)
+
+- Burn no longer goes grey without saying why. A bar above the meter always says what to do next
+  ("drag files", "put in a blank disc", "this disc already has data", "too much by X") and, where it
+  can, gives the button that fixes it: Check disc now, or Eject disc.
+- Burn stays clickable once files are added. If something is missing, clicking it explains what and
+  offers the fix.
+- The app watches the drive every few seconds while it waits for a disc, so Check disc is optional.
+- A blank disc in the drive always sets the size for a real burn; the size dropdown is only for
+  planning with no disc in. The old rule that blocked a burn when the dropdown was changed is gone.
+- The write-once acknowledgement moved from a tick box beside Burn into the confirm dialog: "Burn
+  it" stays disabled until it is ticked.
+- A used disc no longer turns the meter red with "OVER" (it was measuring against that disc's few
+  KiB of leftover space).
+- "Can't find the drive" is explained in plain words instead of raw xorriso output.
+
+## 0.0.4 (2026-12-11)
+
+- Burn speed setting (drive decides, 2x, 4x, 6x, 8x), 4x by default, and `--speed` on the command line.
+- The media type is shown, and a write-once disc (BD-R, M-DISC) must be acknowledged before a burn.
+  The confirm dialog names the disc type and speed.
+- Verify reports a file the drive cannot read as unreadable (disc or drive problem), not as a
+  bare I/O error.
+- The README no longer claims a clean verification. The first real burn had one unreadable file.
+
 ## 0.0.3 (2026-12-11)
 
 - The disc size is read from the disc and the meter follows it, instead of assuming 25 GB.

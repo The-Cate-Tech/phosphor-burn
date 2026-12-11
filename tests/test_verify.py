@@ -44,3 +44,21 @@ def test_unsafe_paths_are_refused():
         parse_manifest(f"{h}  /etc/passwd\n".encode())
     with pytest.raises(VerifyError, match="unreadable"):
         parse_manifest(b"garbage\n")
+
+
+def test_read_errors_are_not_reported_as_checksum_failures(tmp_path, monkeypatch):
+    import builtins
+    import errno
+    _mk(tmp_path, {"a.txt": b"a", "b.txt": b"bb"})
+    real_open = builtins.open
+
+    def flaky(path, *a, **k):
+        if str(path).endswith("b.txt"):
+            raise OSError(errno.EIO, "Input/output error")
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", flaky)
+    r = verify_tree(tmp_path)
+    assert not r.ok and len(r.bad) == 1
+    assert "unreadable" in r.bad[0] and "disc or drive" in r.bad[0]
+    assert "checksum differs" not in r.bad[0]

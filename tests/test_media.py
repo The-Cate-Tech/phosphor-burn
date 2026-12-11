@@ -79,3 +79,32 @@ def test_list_devices():
 
 def test_presets_match_the_real_dl_size():
     assert media.PRESETS["BD-R DL 50 GB"] == 24438784
+
+
+def test_missing_drive_is_explained_plainly():
+    out = ("libburn : FAILURE : Cannot access '/dev/sr0' as SG_IO CDROM drive\n"
+           "xorriso : FAILURE : Cannot acquire drive '/dev/sr0'\n")
+    assert "plugged in" in media.explain_failure(out)
+
+
+def test_eject_unmounts_then_ejects():
+    calls = []
+
+    class R:
+        returncode = 0
+        stdout = stderr = ""
+
+    def run(argv, **kw):
+        calls.append(argv[0])
+        return R()
+    media.eject_disc("/dev/sr0", runner=run)
+    assert calls == ["udisksctl", "eject"]
+
+
+def test_eject_failure_is_explained():
+    class R:
+        returncode = 1
+        stdout = ""
+        stderr = "eject: unable to eject"
+    with pytest.raises(media.MediaError, match="would not open"):
+        media.eject_disc("/dev/sr0", runner=lambda argv, **kw: R())

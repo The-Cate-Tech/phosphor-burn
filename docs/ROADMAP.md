@@ -73,3 +73,14 @@ DECISIONS.md.
   by hand stops it being overridden. Test mode now defaults to the 50 GB size.
 - Right-click a file or folder: Add to disc, Open folder. Right-click on the disc: Remove, Clear.
 - Dropping shows a dashed outline and a "Drop here" message; dragging shows a badge with the item count.
+
+## Added in 0.0.4
+
+- Burn speed, write-once acknowledgement, clearer unreadable-file reports. See D18.
+
+## Open after the first real burn
+
+- Find out whether a slower speed, formatting the BD-R, or a different drive gives a clean read of a
+  file that crosses the layer change (D18).
+- Offer to re-burn only the files that failed verification to a new disc.
+- A read-back that records which blocks were unreadable, so the report names the damage.

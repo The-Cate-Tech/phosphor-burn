@@ -157,3 +157,77 @@ timer was rejected: every read takes the drive exclusively and spins it up. A 50
 Status: decided. The disc pane gets a dashed accent outline and a "Drop here" message while a drag
 is over it, and shows a hint when empty. The file pane drags with a badge ("3 items") instead of
 Qt's default. Right-click menus do the same job for people who do not drag.
+
+## D18. First real burn: what happened, and what changed
+
+Status: open. Recorded 2026-12-11.
+
+First real burn: Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB (a write-once
+disc, so the BD-RE test in D9 did not take place), default speed, 8 files and a SHA256SUMS list,
+about 40 GiB.
+
+Result of Verify: 7 of 8 files matched. `z-anime-base-q8_0.gguf` failed with an I/O error.
+The kernel logged an uncorrectable medium error and then drive timeouts. A `xorriso -check_media`
+of blocks 12,219,300 to 12,224,000 found the following.
+
+- The first layer ends at block 12,219,392. The file straddles that point, and the first bad block
+  is 196 blocks into the second layer.
+- Run 1 found five unreadable clusters (32 to 64 blocks each); run 2 found three. Two clusters
+  (12,219,588 and 12,221,700) were unreadable both times; the others were not. Everything before
+  the boundary, everything after block 12,224,000, and the other seven files read cleanly.
+
+Not known: whether the cause is the disc, the burn or the drive's read. Possible causes include a weak
+recording right after the layer switch at full burn speed, a flaw in this one disc, and a drive that
+reads that area poorly. Untried: a slower burn, a second drive reading the same disc.
+
+An earlier version of this project's notes called this burn verified. It was not: the "success" was
+the disc mounting and listing its files, and the checksum run had not happened. Verify is now the
+only thing that may be called verification.
+
+Changes made because of it:
+
+- Burn speed is a setting, 4x by default, passed as `speed=4b` to xorriso. The drive may treat it
+  as a hint only.
+- The media type is shown, and a write-once disc needs an explicit acknowledgement before Burn
+  turns on. The confirm dialog names the disc and speed.
+- A read error in Verify is reported as unreadable (disc or drive), not as a checksum failure.
+
+Considered, not done yet:
+
+- Formatting the BD-R first, which lets the drive replace bad blocks during the burn. xorriso's
+  documentation says an unformatted BD-R keeps that off and allows full speed. It costs some
+  capacity and speed, and it is untested here.
+- Keeping files off the layer boundary. The boundary is fixed by the disc (block 12,219,392 on a
+  50 GB BD-R DL) but file placement is not controllable with the current image builder.
+- A mandatory test-mode run before a first write-once burn. The acknowledgement was chosen over
+  it because test mode is a separate launch of the app.
+
+
+## D19. Burn always says why it can't go, and offers the fix
+
+Status: decided. Recorded 2026-12-11, after the first real use.
+
+Problem: in 0.0.4 the Burn button went grey for five different reasons (no disc read, disc not blank,
+size dropdown changed, write-once box unticked, folder still measuring). The reason was only in a small
+status line that other messages overwrote, so in practice nothing told the user why, or what to do.
+Two of the five were friction the app created itself: the size-dropdown rule, and a separate tick box
+that only appeared after a disc was read.
+
+Decided:
+
+- One hint bar, always visible above the meter, with one sentence about the next step and, when
+  there is one, a button that does it (Check disc now, Eject disc). Blue for a normal next step,
+  amber for a problem, green for ready.
+- Burn is enabled as soon as there is something to burn. Clicking it while something is missing
+  shows the same sentence in a dialog, with the same fix button. A grey button explains nothing.
+- The app re-reads the drive every 4 seconds while it is waiting for a disc (not while a used disc
+  sits in it, so the drive is not spun up for nothing), and when the window regains focus.
+- A blank disc in the drive sets the size for a real burn, and the dropdown is locked to it. With no
+  disc in, the dropdown is free for planning. This removes the "choose size from disc to burn" rule.
+- The write-once acknowledgement lives in the confirm dialog itself. Burn it is disabled until the
+  box is ticked. D4 is unchanged: only that dialog can start a burn.
+- The status line under the meter is now only for results and progress (burned, verified, problem),
+  and refreshing the window no longer overwrites it.
+
+Not changed: Phosphor Burn still refuses a disc that is not blank. Appending sessions to a used disc
+is a roadmap item, not a default.

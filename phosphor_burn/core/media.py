@@ -52,10 +52,22 @@ class Media:
     def is_bluray(self) -> bool:
         return self.media_type.startswith("BD")
 
+    @property
+    def rewritable(self) -> bool:
+        t = self.media_type.upper()
+        return any(k in t for k in ("-RE", "RW", "RAM", "OVERWRITE", "STDIO"))
+
+    @property
+    def write_once(self) -> bool:
+        """True for BD-R, M-DISC, DVD-R and CD-R: whatever is burned stays for good."""
+        return self.has_disc and bool(self.media_type) and not self.rewritable
+
     def describe(self) -> str:
         if not self.has_disc:
             return f"{self.drive or self.device}: no disc"
         kind = self.media_type or "unknown media"
+        if self.write_once:
+            kind += " (write-once)"
         state = {"blank": "blank", "appendable": "has data, open", "closed": "has data, closed"}.get(
             self.status, self.status)
         return f"{self.drive or self.device}: {kind}, {state}, {fmt_bytes(self.capacity_bytes)} free"
@@ -124,6 +136,9 @@ def explain_failure(output: str) -> str:
     if "busy" in low or "cannot grab" in low or "can't grab" in low:
         return ("the drive is busy. Close any file manager window showing the disc, "
                 "unmount it, and try again.")
+    if "cannot access" in low or "no such file" in low or "not a known optical drive" in low:
+        return ("no disc burner answered there. Check the drive is plugged in and powered, "
+                "and that the Drive box at the top names it (usually /dev/sr0).")
     tail = [ln for ln in output.strip().splitlines() if ln.strip()][-3:]
     return "xorriso could not read the drive: " + " | ".join(tail)
 
@@ -134,6 +149,23 @@ def detect(device: str = "/dev/sr0", runner: Runner = run_xorriso) -> Media:
     if rc != 0 and not media.drive and not media.has_disc:
         raise MediaError(explain_failure(out))
     return media
+
+
+def eject_disc(device: str = "/dev/sr0", runner=subprocess.run) -> None:
+    """Unmount the disc if the desktop mounted it, then open the tray. Runs as the normal user."""
+    env = dict(os.environ, LC_ALL="C")
+    try:
+        runner(["udisksctl", "unmount", "-b", device], capture_output=True, text=True, env=env, timeout=30)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass  # not mounted, or no udisks: eject below still tries
+    try:
+        cp = runner(["eject", device], capture_output=True, text=True, env=env, timeout=30)
+    except FileNotFoundError as exc:
+        raise MediaError("the eject program is missing (sudo dnf install util-linux)") from exc
+    if cp.returncode != 0:
+        msg = ((cp.stderr or "") + (cp.stdout or "")).strip().splitlines()
+        raise MediaError("the drive would not open: " + (msg[-1] if msg else "unknown reason")
+                         + ". Close any window showing the disc and try again, or press the drive's button.")
 
 
 def list_devices(runner: Runner = run_xorriso) -> list[tuple[str, str]]:

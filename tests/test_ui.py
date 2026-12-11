@@ -42,28 +42,49 @@ def test_meter_text(app):
     assert "OVER" in m.text()
 
 
-def test_real_burn_is_blocked_without_a_blank_disc(app, tree):
+def test_real_burn_explains_what_is_missing(app, tree):
     w = MainWindow()
+    w._poll.stop()
+    assert wait(app, lambda: not w._detecting)
+    assert "drag files" in w.hint_text.text().lower() and not w.btn_burn.isEnabled()
     w.add_paths([str(tree)])
     assert wait(app, lambda: len(w.scans) == 1)
-    assert not w.btn_burn.isEnabled()
+    w._detect_error = ""
+    w.media = Media("/dev/sr0")
+    w.refresh()
+    # Burn stays clickable and says why it can't go yet, with a button that fixes it
+    assert w.btn_burn.isEnabled() and "blank disc" in w.hint_text.text()
+    assert w.btn_fix.text() == "Check disc now"
     w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "closed", 100)
     w.refresh()
-    assert not w.btn_burn.isEnabled()
+    assert "already has data" in w.hint_text.text() and w.btn_fix.text() == "Eject disc"
+    assert w.meter.capacity != 100 * 2048  # a used disc's leftover space is not the meter's size
+    box = w.explain_block(w.blocker())
+    assert "already has data" in box.text() and box._fix_button.text() == "Eject disc"
+    called = []
+    w.confirm_burn = lambda text, once=False: called.append(text)
+    w.explain_block = lambda b: type("B", (), {"exec": lambda s: 0, "_fix_button": None,
+                                                "clickedButton": lambda s: None})()
+    w.start_burn()
+    assert not called  # a disc with data never reaches the confirm dialog
     w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
     w.refresh()
-    assert w.btn_burn.isEnabled()
-    w.confirm_burn = lambda text: False
+    assert w.hint_text.text().startswith("Ready") and not w.btn_fix.isVisible()
+    w.confirm_burn = lambda text, once=False: False
     w.start_burn()
     assert "Nothing was written" in w.status.text()
 
 
-def test_too_big_disables_burn(app, tree):
+def test_too_big_says_how_much(app, tree):
     w = MainWindow()
+    w._poll.stop()
+    assert wait(app, lambda: not w._detecting)
+    w._detect_error = ""
     w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 100)
     w.add_paths([str(tree)])
     assert wait(app, lambda: len(w.scans) == 1)
-    assert not w.btn_burn.isEnabled() and "Too much" in w.status.text()
+    w.refresh()
+    assert "too much" in w.hint_text.text()
 
 
 def test_test_mode_burn_end_to_end(app, tree, tmp_path):
@@ -71,7 +92,7 @@ def test_test_mode_burn_end_to_end(app, tree, tmp_path):
     w.add_paths([str(tree / "models"), str(tree / "notes.txt")])
     assert wait(app, lambda: len(w.scans) == 2)
     assert w.btn_burn.isEnabled()
-    w.confirm_burn = lambda text: True
+    w.confirm_burn = lambda text, once=False: True
     w.start_burn()
     assert wait(app, lambda: not w.busy and "Test finished" in w.status.text(), 120), w.status.text()
     assert "all 3 files match" in w.status.text()
@@ -136,19 +157,52 @@ def test_places_mount_on_click(app, tree, tmp_path, monkeypatch):
     assert wait(app, lambda: "click to mount" not in w.places_list.item(1).text())
 
 
-def test_disc_size_follows_the_disc_unless_you_chose_one(app, tree, tmp_path, monkeypatch):
+def test_a_real_disc_always_sets_the_size(app, tree, monkeypatch):
     from phosphor_burn.ui import window as wm
     dl = Media("/dev/sr0", "ASUS", "BD-R sequential recording", "blank", 24438784)
     monkeypatch.setattr(wm, "detect", lambda dev: dl)
-    w = MainWindow(test_target=str(tmp_path / "o"))
+    w = MainWindow()
+    w._poll.stop()
     assert wait(app, lambda: w.media.has_disc)
-    assert w.size_combo.currentText() == wm.FROM_DRIVE
+    assert w.size_combo.currentText() == wm.FROM_DRIVE and not w.size_combo.isEnabled()
     assert round(w.capacity()[0] / 1024 ** 3, 1) == 46.6
+    # no disc: the dropdown is free again for planning
+    w.media = Media("/dev/sr0")
+    w.refresh()
+    assert w.size_combo.isEnabled()
     w.size_combo.setCurrentText("BD-R 25 GB")
-    w.size_combo.activated.emit(w.size_combo.currentIndex())
-    w.detect_disc()
-    assert wait(app, lambda: not w.busy)
-    assert w.size_combo.currentText() == "BD-R 25 GB"
+    assert w.capacity()[1] == "a BD-R 25 GB disc"
+
+
+def test_watcher_picks_up_a_disc(app, tree, monkeypatch):
+    from phosphor_burn.ui import window as wm
+    state = {"m": Media("/dev/sr0", "ASUS")}
+    monkeypatch.setattr(wm, "detect", lambda dev: state["m"])
+    w = MainWindow()
+    w._poll.stop()
+    w.show()
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1 and not w._detecting)
+    assert "blank disc" in w.hint_text.text()
+    state["m"] = Media("/dev/sr0", "ASUS", "BD-R sequential recording", "blank", 24438784)
+    w._poll_disc()
+    assert wait(app, lambda: w.hint_text.text().startswith("Ready"))
+
+
+def test_eject_button_opens_tray(app, tree, monkeypatch):
+    from phosphor_burn.ui import window as wm
+    seen = []
+    monkeypatch.setattr(wm, "eject_disc", lambda dev: seen.append(dev))
+    w = MainWindow()
+    w._poll.stop()
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1 and not w._detecting)
+    w._detect_error = ""
+    w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "closed", 100)
+    w.refresh()
+    w.btn_fix.click()
+    assert wait(app, lambda: not w.busy and "Tray open" in w.status.text())
+    assert seen == ["/dev/sr0"] and not w.media.has_disc
 
 
 def test_no_disc_is_not_an_error_on_startup(app, tmp_path, monkeypatch):
@@ -158,9 +212,12 @@ def test_no_disc_is_not_an_error_on_startup(app, tmp_path, monkeypatch):
     def boom(dev):
         raise MediaError("xorriso is not installed")
     monkeypatch.setattr(wm, "detect", boom)
-    w = MainWindow(test_target=str(tmp_path / "o"))
-    assert wait(app, lambda: "No disc information" in w.disc_label.text())
+    w = MainWindow()
+    w._poll.stop()
+    assert wait(app, lambda: "can't read the drive" in w.disc_label.text())
     assert not w.status.text().startswith("Problem")
+    # it is explained in the hint, with a button to try again, not as an error dialog
+    assert w._detect_error == "xorriso is not installed"
 
 
 def test_context_menu_adds_to_disc(app, tree, tmp_path, monkeypatch):
@@ -212,3 +269,30 @@ def test_disc_menu_removes(app, tree, tmp_path):
     assert acts["Remove from disc"].isEnabled()
     acts["Remove from disc"].trigger()
     assert not w.project.entries
+
+
+def test_write_once_is_acknowledged_in_the_confirm_dialog(app, tree):
+    w = MainWindow()
+    w._poll.stop()
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1 and not w._detecting)
+    w._detect_error = ""
+    w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
+    w.refresh()
+    assert w.btn_burn.isEnabled() and w.hint_text.text().startswith("Ready")
+    seen = {}
+    w.confirm_burn = lambda text, once=False: seen.update(t=text, once=once) and False
+    w.start_burn()
+    assert seen["once"] is True
+    assert "WRITE-ONCE" in seen["t"] and "4x" in seen["t"] and "cannot be undone" in seen["t"].lower()
+    box, burn = w.build_confirm(seen["t"], True)
+    assert not burn.isEnabled()
+    box.checkBox().setChecked(True)
+    assert burn.isEnabled()
+    box, burn = w.build_confirm("x", False)
+    assert burn.isEnabled() and box.checkBox() is None
+
+
+def test_speed_defaults_to_4x(app):
+    w = MainWindow()
+    assert w.speed_combo.currentData() == "4b"
