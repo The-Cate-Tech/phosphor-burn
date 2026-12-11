@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: the second real burn was a full dual-layer disc (about 46 GB) at 4x, so it crossed the
+  layer switch where the first burn failed, and it read back perfectly. D18 now says this points
+  to full speed as the cause, and that it is one disc each way, not proof.
+
 ## 0.1.1 (2026-12-11)
 
 - AppImage: one file with its own Python and Qt, no install. Built and published by GitHub

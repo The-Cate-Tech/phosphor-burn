@@ -160,8 +160,8 @@ Qt's default. Right-click menus do the same job for people who do not drag.
 
 ## D18. First real burn: what happened, and what changed
 
-Status: open. Recorded 2026-12-11. Update the same day: a second burn passed (below), but it does
-not settle this.
+Status: likely answered, not proven. Recorded 2026-12-11. Update the same day: a full second burn at
+4x passed (below).
 
 First real burn: Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB (a write-once
 disc, so the BD-RE test in D9 did not take place), default speed, 8 files and a SHA256SUMS list,
@@ -203,12 +203,17 @@ Considered, not done yet:
 - A mandatory test-mode run before a first write-once burn. The acknowledgement was chosen over
   it because test mode is a separate launch of the app.
 
-Second burn (0.0.5, same machine and drive, M-DISC, three GGUF files): Verify passed, and an
-independent `sha256sum -c SHA256SUMS` on the mounted disc reported every file OK, as reported by the
-author. The speed setting used and whether the data reached the second layer were not recorded. If
-the three files total under about 23.3 GiB (block 12,219,392 × 2048 bytes), the burn never crossed the
-layer boundary and says nothing about the first burn's problem. The test that would settle it: a
-burn of more than 25 GB at 4x, then Verify.
+Second burn (0.0.5, same machine and drive, a new M-DISC BD-R DL from the same spindle, three GGUF
+files totalling about 46 GB, burned at 4x): Verify passed, and an independent `sha256sum -c
+SHA256SUMS` on the mounted disc reported every file OK, as reported by the author. About 46 GB is
+nearly the whole disc and far past the layer switch (about 23.3 GiB, block 12,219,392 × 2048 bytes),
+so this burn wrote and read back the exact region where the first one failed.
+
+What that shows: the same drive, disc type and amount of data gave a bad disc at full speed and a
+perfect one at 4x. That points to writing the start of layer 1 at full speed as the cause, and it
+supports 4x as the default. What it does not show: it is one disc each way, so a weak first disc
+is not ruled out, and the second disc has been read only by the drive that burned it. Not done,
+and still worth doing: a second burn at 4x, and reading a disc in another drive.
 
 
 ## D19. Burn always says why it can't go, and offers the fix

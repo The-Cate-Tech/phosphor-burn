@@ -10,12 +10,13 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.1).** A second real burn, of three GGUF model files on an M-DISC, passed both
-the app's own Verify and an independent `sha256sum -c` against the checksums on the disc. The
-first burn did not: one file of eight could not be read just after the disc's second layer begins,
-and that problem is not yet explained (see [what is tested](#what-is-tested) and
-[decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13 and
-Arch; only Rocky has burned a real disc. Windows readability is untested.
+**Status: early (0.1.1).** A full dual-layer M-DISC (about 46 GB, three GGUF model files) burned
+at 4x reads back perfectly: it passed both the app's own Verify and an independent `sha256sum -c`.
+The first burn, of the same size at the drive's full speed, did not: one file of eight could not be
+read just after the disc's second layer begins. That points to full speed as the cause, which is
+why 4x is the default, but it is one disc each way, not proof (see [what is tested](#what-is-tested)
+and [decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13
+and Arch; only Rocky has burned a real disc. Windows readability is untested.
 
 ## What it does
 
@@ -194,15 +195,15 @@ script or, later, a local model can plan but not write a disc
   point where the disc switches layers, has unreadable patches of 32 to 64 blocks within about
   3,000 blocks after that point. Two spots failed on every read and others varied between reads.
   See [decision D18](docs/DECISIONS.md).
-- **Real disc, second burn (0.0.5):** same machine and drive, three GGUF files on an M-DISC.
-  Verify passed, and `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every
-  file OK (reported by the author). Whether those files reached the disc's second layer was not
-  recorded, so the layer-boundary problem from the first burn is not yet shown to be fixed.
+- **Real disc, second burn (0.0.5):** same machine and drive, a new M-DISC BD-R DL from the same
+  spindle, three GGUF files totalling about 46 GB, burned at 4x. That is nearly the whole disc, so
+  the data crosses the layer switch where the first burn failed. Verify passed, and
+  `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every file OK (reported
+  by the author).
 - **Debian 13 and Arch Linux:** in clean containers, the install script, `--version` and all 68
   tests pass, including burning an image to a file with the distro's own xorriso and verifying it.
   No real drive or disc was used on either.
-- **Not tested:** a full dual-layer burn that crosses the layer boundary at 4x, a second drive
-  reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
+- **Not tested:** more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
   BD-RE, a real drive on Debian or Arch, cancelling a burn.
 
 Run the tests from a clone with `pip install -e ".[dev]"` and then `python -m pytest -q`. The
