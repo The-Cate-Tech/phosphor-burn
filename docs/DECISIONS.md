@@ -160,8 +160,8 @@ Qt's default. Right-click menus do the same job for people who do not drag.
 
 ## D18. First real burn: what happened, and what changed
 
-Status: likely answered, not proven. Recorded 2026-12-11. Update the same day: a full second burn at
-4x passed (below).
+Status: likely answered, not proven. Recorded 2026-12-11. Updates: a full second burn at 4x passed
+(2026-12-11), and a full third burn at 6x passed (2026-12-12), both below.
 
 First real burn: Rocky Linux 10.3, ASUS BW-16D1X-U, Verbatim M-DISC BD-R DL 50 GB (a write-once
 disc, so the BD-RE test in D9 did not take place), default speed, 8 files and a SHA256SUMS list,
@@ -214,6 +214,12 @@ perfect one at 4x. That points to writing the start of layer 1 at full speed as 
 supports 4x as the default. What it does not show: it is one disc each way, so a weak first disc
 is not ruled out, and the second disc has been read only by the drive that burned it. Not done,
 and still worth doing: a second burn at 4x, and reading a disc in another drive.
+
+Third burn (0.1.2, same machine, drive and spindle, about 46 GB, 6x): Verify passed, as reported
+by the author. So 4x and 6x have each written a whole dual-layer disc that reads back perfectly,
+and only the drive's full speed has failed. That narrows the cause to the top speed (or to the
+first disc), and 6x looks safe on this drive and media. 4x stays the default: it is the setting
+with the most margin, and one good disc at 6x is not enough to move it.
 
 
 ## D19. Burn always says why it can't go, and offers the fix

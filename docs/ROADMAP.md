@@ -25,8 +25,8 @@ DECISIONS.md.
   M-DISC without a warning, because the media is write-once.
 - **Where people install from:** the AppImage is done (0.1.1, D21). Then a local Flatpak build proven with a real burn, then Flathub, with the
   manifest and submission done by the author (D20).
-- **Firm up D18:** a full burn at 4x on a dual-layer disc passed. More discs, and a read in a
-  second drive, would make it more than one data point.
+- **Firm up D18:** full dual-layer burns at 4x and 6x passed; full speed failed. More discs, and
+  a read in a second drive, would make it more than one disc per speed.
 
 ## Later
 

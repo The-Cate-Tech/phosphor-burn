@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: a full dual-layer M-DISC (about 46 GB) burned at 6x with 0.1.2 passed Verify. With the
+  4x disc, both speeds have now written a whole disc that reads back perfectly; only full speed
+  has failed (D18). 4x stays the default.
+
 ## 0.1.2 (2026-12-12)
 
 A full audit (D22, D23). Every fix below has a test; there are now 106.

@@ -10,12 +10,12 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.2).** A full dual-layer M-DISC (about 46 GB, three GGUF model files) burned
-at 4x reads back perfectly: it passed both the app's own Verify and an independent `sha256sum -c`.
-The first burn, of the same size at the drive's full speed, did not: one file of eight could not be
-read just after the disc's second layer begins. That points to full speed as the cause, which is
-why 4x is the default, but it is one disc each way, not proof (see [what is tested](#what-is-tested)
-and [decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13
+**Status: early (0.1.2).** Two full dual-layer M-DISCs (about 46 GB each) read back perfectly:
+one burned at 4x with 0.0.5, one at 6x with 0.1.2. The first burn, of the same size at the
+drive's full speed, did not: one file of eight could not be read just after the disc's second
+layer begins. That points to full speed as the cause, which is why 4x is the default, but it is
+one disc per speed, not proof (see [what is tested](#what-is-tested) and
+[decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13
 and Arch; only Rocky has burned a real disc. Windows readability is untested.
 
 ## What it does
@@ -212,12 +212,14 @@ script or, later, a local model can plan but not write a disc
   the data crosses the layer switch where the first burn failed. Verify passed, and
   `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every file OK (reported
   by the author).
+- **Real disc, third burn (0.1.2):** same machine and drive, another M-DISC BD-R DL from the same
+  spindle, about 46 GB, burned at 6x with 0.1.2, which added the second read of the
+  disc before writing and the in-build file check. Verify passed (reported by the author).
 - **Debian 13 and Arch Linux:** in clean containers, the install script and all 106 tests pass,
   including burning an image to a file with the distro's own xorriso and verifying it. The
   0.1.2 AppImage opens its window on a real X11 display (Xvfb) on both, on Debian without the
   system's libxcb-cursor. No real drive or disc was used on either.
-- **Not tested:** 0.1.2's changes to the burn steps on a real disc (the second read of the disc
-  before writing, and the in-build file check), more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
+- **Not tested:** more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
   BD-RE, a real drive on Debian or Arch, a Wayland-only session. There is no way to cancel a
   burn once it starts.
 
