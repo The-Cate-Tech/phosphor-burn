@@ -1,6 +1,6 @@
 # Licensing: what Phosphor Burn is, what it stands on
 
-Written for 0.0.3 on 2026-12-11. It is a careful reading of each project's own licence, done
+Written for 0.0.3 on 2026-12-11; the AppImage section added for 0.1.2 on 2026-12-12. It is a careful reading of each project's own licence, done
 in the open so anyone can check it. It is not legal advice: nobody involved is a lawyer.
 It follows the approach in Phosphor's own `docs/LICENSING.md`.
 
@@ -38,6 +38,37 @@ Fallback if that reading is ever challenged: build the image with xorriso as ISO
 Rock Ridge (decision D5). That loses UDF, so Windows and large-file support suffer, and the
 app would stay Linux-only. It would take a day or two.
 
+## The AppImage (0.1.2 onward)
+
+An AppImage is not just Phosphor Burn: it carries copies of Python, Qt, PySide6 and pycdlib,
+which is distributing them. Each licence asks for something when you do that, and here is how
+each is met. The full list is in [THIRD-PARTY.md](../THIRD-PARTY.md#inside-the-appimage).
+
+- **Qt, PySide6, shiboken6 (LGPL-3.0-only).** The LGPL-3.0 and GPL-3.0 texts ship in the
+  AppImage. Qt's libraries are separate `.so` files, loaded at run time, so anyone can swap in
+  their own build: `--appimage-extract`, replace them, run the extracted copy (LGPL-3.0 section
+  4(d)). Nothing in Phosphor Burn stops that. The source: the release's `SOURCES.txt` points to
+  the exact Qt and PySide6 version at Qt's own archive and on GitHub (GPL-3.0 section 6(d)), and
+  a written offer stands behind it for three years in case those ever go away.
+- **Third-party code inside Qt** (MIT, BSD, FTL, Zlib, Libpng, IJG and more). These need their
+  copyright lines and licence texts. They come from Qt's own `qt_attribution.json` files at the
+  same version, so they are Qt's record, not a guess.
+- **pycdlib (LGPL-2.1-only).** Its `COPYING` ships, and its source package is in the release's
+  sources archive. How a GPL-3.0 program may use it is explained above.
+- **CPython and what is compiled into it** (PSF, Apache-2.0 for OpenSSL, MIT, BSD, Zlib and
+  others). python-build-standalone records every module's licences in `PYTHON.json`, and the
+  build copies the texts for exactly the modules left in the AppImage.
+- **libxcb-cursor (MIT)**, added so the window opens on X11 systems that lack it, ships with
+  its notice from the build machine's package.
+
+Less inside means less to honour: the build removes what the app never loads (pip, Tk, Berkeley
+DB, ncurses and libedit, Qt Quick and QML, Qt's tools, and Qt's network, SQL, printing and PDF
+plugins) before it writes the notices, so their licences are not part of the bundle at all.
+
+Every input is pinned by version and SHA-256, so the notices describe exactly what ships. The
+build fails if a notice it needs is missing, and `tests/test_packaging.py` checks the pins agree
+with each other and that the notice writer cannot skip a missing licence.
+
 ## What is not code
 
 - **xorriso, udisks, util-linux** are programs the app runs, and not linked. Their
@@ -55,11 +86,14 @@ They come in under the same licence, signed off with the Developer Certificate o
 
 - A new dependency must pass `tests/test_licences.py` and be written up in THIRD-PARTY.md.
 - A dependency that is GPL-2.0-only, proprietary, or has no licence in its metadata is refused.
-- Re-read the licences before each release.
+- Re-read the licences before each release, and read the notices the AppImage build writes
+  whenever a pinned version changes.
 
 ## Not checked
 
 - Whether Rocky's own xorriso and udisks2 RPMs declare the same licences as Debian's. They are
   not linked, so this doesn't change the result.
-- Whether a Flatpak or AppImage bundle of Qt needs more notices. It will be looked at when
-  those are built.
+- A Flatpak bundle's notices. Done for the AppImage (above); a Flatpak would get the same
+  treatment when one is built.
+- That every entry in Qt's attribution list is actually compiled into the Linux libraries. The
+  list errs on the side of including a notice that isn't needed.

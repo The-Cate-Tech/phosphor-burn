@@ -11,11 +11,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 from . import __version__
-from .core import (PRESETS, BurnError, DiscProject, ImageError, Media, MediaError, ProjectError,
+from .core import (PRESETS, BurnError, DiscProject, ImageError, MediaError, ProjectError,
                    VerifyError, build_image, burn_image, check_fits, check_space, detect,
                    estimate_image_bytes, hash_project, verify_device, verify_image, verify_tree)
 from .core.util import fmt_bytes
@@ -68,18 +67,22 @@ def cmd_plan(args) -> int:
     fits = 0 < est <= cap
     _emit(args, {"files": sc.files, "folders": sc.dirs, "data_bytes": sc.bytes,
                  "image_estimate_bytes": est, "capacity_bytes": cap, "capacity_from": source,
-                 "fits": fits, "skipped": sc.skipped},
+                 "fits": fits, "skipped": sc.skipped, "looks_secret": sc.secrets},
           f"{sc.files} files, {sc.dirs} folders, {fmt_bytes(sc.bytes)} of data\n"
           f"image about {fmt_bytes(est)} of {fmt_bytes(cap)} ({source}): "
           f"{'fits' if fits else 'DOES NOT FIT'}"
-          + ("".join(f"\nskipped: {s}" for s in sc.skipped)))
+          + "".join(f"\nskipped: {s}" for s in sc.skipped)
+          + "".join(f"\nlooks secret (a disc is permanent and NOT encrypted): {s}"
+                    for s in sc.secrets))
     return 0 if fits else 1
 
 
 def cmd_build(args) -> int:
     p = _project(args.paths, args.label)
-    out = Path(args.output)
-    check_space(out.parent if out.parent.exists() else Path("."), estimate_image_bytes(p.scan()))
+    out = Path(args.output).expanduser().absolute()
+    if not out.parent.is_dir():
+        raise ImageError(f"the folder {out.parent} does not exist")
+    check_space(out.parent, estimate_image_bytes(p.scan()))
     cb = _progress(args)
     info = build_image(p, out, hashes=hash_project(p, cb), progress=cb)
     _emit(args, {"image": str(info.path), "bytes": info.bytes, "files": info.files},
@@ -166,7 +169,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return args.fn(args)
-    except (MediaError, ProjectError, ImageError, BurnError, VerifyError) as exc:
+    except (MediaError, ProjectError, ImageError, BurnError, VerifyError, OSError) as exc:
+        if isinstance(exc, OSError) and exc.filename:
+            exc = OSError(f"{exc.filename}: {exc.strerror}")
         if getattr(args, "json", False):
             print(json.dumps({"error": str(exc)}))
         else:

@@ -45,9 +45,43 @@ def test_a_changed_file_is_caught(tree, tmp_path):
     p.add(tree / "models")
     hashes = hash_project(p)
     (tree / "models" / "a.gguf").write_bytes(os.urandom(300_000))
-    build_image(p, tmp_path / "b.img", hashes=hashes)
-    res = verify_image(tmp_path / "b.img")
-    assert not res.ok and any("a.gguf" in b for b in res.bad)
+    # caught while building, before anything could be burned, and no image is left behind
+    with pytest.raises(ImageError, match="changed while"):
+        build_image(p, tmp_path / "b.img", hashes=hashes)
+    assert not (tmp_path / "b.img").exists()
+
+
+def test_a_shrunk_file_is_caught(tree, tmp_path):
+    p = DiscProject("SHRINK")
+    p.add(tree / "models")
+    hashes = hash_project(p)
+    os.truncate(tree / "models" / "a.gguf", 1000)
+    with pytest.raises(ImageError, match="changed while|got shorter"):
+        build_image(p, tmp_path / "s.img", hashes=hashes)
+    assert not (tmp_path / "s.img").exists()
+
+
+def test_a_file_shrinking_mid_read_is_caught(tmp_path):
+    from phosphor_burn.core.image import _LazyFile
+    size = 16 * 1024 * 1024  # far past any read-ahead buffer, so the shrink is really seen
+    f = tmp_path / "f.bin"
+    f.write_bytes(b"x" * size)
+    lf = _LazyFile(f, size)
+    assert lf.read(1000) == b"x" * 1000
+    os.truncate(f, 2 * 1024 * 1024)
+    with pytest.raises(ImageError, match="got shorter"):
+        while lf.read(1024 * 1024):
+            pass
+    lf.close()
+
+
+def test_a_file_added_after_hashing_is_caught(tree, tmp_path):
+    p = DiscProject("LATE")
+    p.add(tree / "models")
+    hashes = hash_project(p)
+    (tree / "models" / "late.bin").write_bytes(b"x" * 10)
+    with pytest.raises(ImageError, match="appeared after"):
+        build_image(p, tmp_path / "l.img", hashes=hashes)
 
 
 def test_manifest_matches_sha256sum_format(tree):
@@ -90,3 +124,15 @@ def test_file_over_4_gib(tmp_path):
     res = verify_image(tmp_path / "big.img")
     assert res.ok and res.checked == 2
     os.remove(tmp_path / "big.img")
+
+
+def test_every_file_is_checked_while_building(tree, tmp_path, monkeypatch):
+    """The in-build check is only worth something if pycdlib reads each file once, in order."""
+    from phosphor_burn.core import image as im
+    seen = []
+    real = im._LazyFile.digest
+    monkeypatch.setattr(im._LazyFile, "digest", lambda self: seen.append(real(self)) or seen[-1])
+    p = DiscProject("ALL")
+    p.add(tree)
+    build_image(p, tmp_path / "all.img")
+    assert seen and all(d is not None for d in seen)

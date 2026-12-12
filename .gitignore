@@ -6,3 +6,5 @@ dist/
 .venv/
 *.img
 *.AppImage
+.mypy_cache/
+.ruff_cache/

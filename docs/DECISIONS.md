@@ -302,3 +302,87 @@ Built by GitHub Actions from each version tag (`.github/workflows/appimage.yml`)
 refuses a tag that does not match `__version__`, and tests the AppImage it built (build an
 image, burn it to a file, verify) before publishing. Tested by hand on clean Debian 13 and Arch
 containers: the window starts, and a burn to a file verifies.
+
+
+## D22. Full audit for 0.1.2: what was wrong, and how it is now prevented
+
+Status: done. Recorded 2026-12-12.
+
+A line-by-line review of every module, plus mypy, ruff, bandit and shellcheck, found these.
+Each fix has a test, so it cannot quietly come back.
+
+**Safety of the write.**
+
+- The command line accepted `--device stdio:ANY_PATH`, so `stdio:/dev/sda` would have written
+  an image over a hard disk. A real target must now resolve to `/dev/srN` (`/dev/cdrom` links
+  are fine), and a `stdio:` test target must be an ordinary or new file outside `/dev`.
+- A burn used the disc detected earlier. A disc swapped after that check, before the burn, was
+  never read again, and xorriso would have appended to a used disc. The disc is now read again
+  right before writing, and must be blank and big enough.
+- One on/off "busy" switch was shared by every job, so mounting a drive or a failed folder scan
+  during a burn unlocked the window. It is now a count of running jobs, and a failure never
+  unlocks anything.
+- During a burn, files could still be dropped on the disc, removed with Delete, or cleared from
+  the right-click menu, which changed the list the burn was reading. The burn now works from its
+  own copy, and the disc list, label and drive are locked while any job runs.
+- Closing the window during a burn left xorriso writing with nobody watching. Closing is now
+  refused until the burn ends; closing during a read-only job (verify, scan) exits cleanly.
+
+**Integrity of the image.**
+
+- If a file shrank between being measured and being written (a model still being saved, say),
+  the image built "successfully" with the file cut short, and only Verify after the burn would
+  have caught it. Now every file is hashed again as it is copied into the image and compared with
+  the checksum list; any difference, a short read, or a file appearing late stops the build
+  before anything is burned. A half-built image is deleted, never left looking usable.
+
+**Ease of use.**
+
+- A link chosen as a top-level item (say `~/models` pointing at another drive) was silently
+  left off the disc. A link you pick is now followed; links inside folders are still left out.
+- Likely secrets (`.env`, private keys, `.ssh`, `.gnupg`, password databases, folders named
+  `keys` or `secrets`) are listed in the confirm dialog and by `phosphor-burn plan`. A disc is
+  permanent and unencrypted, and the docs already warned about this; now the app checks. It
+  warns, it does not block.
+
+**Smaller.**
+
+- 46 uses of PySide6's deprecated short enum names (`Qt.AlignLeft`) became full names
+  (`Qt.AlignmentFlag.AlignLeft`), so a future PySide6 that drops the old names can't break the
+  app. The AppImage always uses a fixed PySide6 now (D23), but source installs don't.
+- Verify's calls to `findmnt` and `udisksctl` had no time limit and crashed on a missing tool;
+  they now time out and name the package to install. Mount paths with spaces are decoded.
+- `phosphor-burn --test-mode --look crt` took `--look` as the test folder.
+- The CLI showed a Python traceback for a missing image file; it now prints one line.
+- `pyproject.toml` asked for all of PySide6, which pulls in hundreds of MB of add-ons the app
+  never imports. It now asks for PySide6-Essentials.
+
+Tests went from 68 to 106. A new GitHub workflow runs them, and shellcheck, on every push.
+
+## D23. The AppImage: pinned, trimmed, and fully noticed
+
+Status: done. Recorded 2026-12-12.
+
+0.1.1's AppImage worked, but the audit found it short on licensing: no LGPL-3.0 text, no
+licence text for PySide6 or Qt, no notices for the libraries compiled into Python (OpenSSL,
+libffi, expat and others) or inside Qt (HarfBuzz, FreeType, PCRE2 and others), and a
+"written offer" that `SOURCES.txt` mentioned but no document made. It also shipped about
+180 MB of Qt and Python it never loads, and took whatever versions were newest that day.
+
+Decided:
+
+- **Pinned.** python-build-standalone by release and SHA-256 of both archives; PySide6-Essentials,
+  shiboken6 and pycdlib by version and SHA-256 (`pip --require-hashes`); Qt's notices from Qt's
+  source at the same version, checked against what PySide6 reports.
+- **Trimmed** (`scripts/appimage_trim.py`): only the Qt modules the app imports and the plugins a
+  desktop needs to show a window, plus every library those link to, followed through ELF
+  `NEEDED` entries. pip, Tk, Berkeley DB, curses and readline go too. 97 MB became 75 MB.
+- **Noticed** (`scripts/appimage_notices.py`): every licence for what is left, from each
+  project's own record, written into the AppImage and the sources archive. The build fails if
+  one is missing. The written offer is now real, in `SOURCES.txt` and THIRD-PARTY.md.
+- **Proven.** The build starts the trimmed app before packing. By hand, on clean Debian 13 and
+  Arch with a real X11 display (Xvfb), the window opens, and on Debian without the system's
+  libxcb-cursor, so the bundled copy is what made it work.
+
+It needs glibc 2.34 or newer (the PySide6 wheels are built for that): Rocky/RHEL 9+,
+Fedora 35+, Debian 12+, Ubuntu 22.04+, current Arch.

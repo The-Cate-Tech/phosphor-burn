@@ -7,7 +7,6 @@ from __future__ import annotations
 import errno
 import hashlib
 import io
-import os
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -16,7 +15,7 @@ from pathlib import Path
 import pycdlib
 
 from .project import MANIFEST_NAME
-from .util import MIB, ProgressFn, no_progress
+from .util import MIB, ProgressFn, install_hint, no_progress
 
 LINE_RE = re.compile(r"^([0-9a-f]{64})  (?:\./)?(.+)$")
 
@@ -126,7 +125,7 @@ def verify_image(path: Path | str, progress: ProgressFn = no_progress) -> Verify
         for rel, want in sorted(expected.items()):
             sink = _HashSink(progress, state)
             try:
-                iso.get_file_from_iso_fp(sink, udf_path="/" + rel)
+                iso.get_file_from_iso_fp(sink, udf_path="/" + rel)  # type: ignore[arg-type]
             except Exception as exc:
                 bad.append(f"{rel}: {exc}")
                 continue
@@ -138,15 +137,32 @@ def verify_image(path: Path | str, progress: ProgressFn = no_progress) -> Verify
         iso.close()
 
 
+_ESC_RE = re.compile(r"\\x([0-9a-fA-F]{2})")
+
+
+def _unescape(s: str) -> str:
+    """findmnt -r writes a space in a path as \\x20 (and so on for other odd bytes)."""
+    return _ESC_RE.sub(lambda m: chr(int(m.group(1), 16)), s)
+
+
+def _run(argv: list[str], timeout: int) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    except FileNotFoundError as exc:
+        pkg = "udisks2" if argv[0] == "udisksctl" else argv[0]
+        raise VerifyError(f"{argv[0]} is not installed ({install_hint(pkg)})") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise VerifyError(f"{argv[0]} did not answer in time") from exc
+
+
 def find_mount(device: str) -> tuple[Path, str] | None:
     """Where the desktop mounted this drive, and with which filesystem."""
-    cp = subprocess.run(["findmnt", "-n", "-o", "TARGET,FSTYPE", "-S", device],
-                        capture_output=True, text=True)
+    cp = _run(["findmnt", "-n", "-r", "-o", "TARGET,FSTYPE", "-S", device], 30)
     line = cp.stdout.strip().splitlines()[0] if cp.stdout.strip() else ""
     if not line:
         return None
     target, _, fstype = line.rpartition(" ")
-    return Path(target.strip()), fstype.strip()
+    return Path(_unescape(target)), fstype.strip()
 
 
 def mount_for_verify(device: str) -> tuple[Path, str]:
@@ -154,7 +170,7 @@ def mount_for_verify(device: str) -> tuple[Path, str]:
     got = find_mount(device)
     if got:
         return got
-    cp = subprocess.run(["udisksctl", "mount", "-b", device], capture_output=True, text=True)
+    cp = _run(["udisksctl", "mount", "-b", device], 120)
     if cp.returncode != 0:
         raise VerifyError("could not mount the disc: " + (cp.stderr or cp.stdout).strip())
     got = find_mount(device)

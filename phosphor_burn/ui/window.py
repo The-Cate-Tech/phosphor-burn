@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 import time
@@ -12,13 +11,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QDir, QEvent, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog,
-                               QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QProgressBar, QPushButton, QSplitter, QTreeView, QTreeWidgetItem,
+                               QProgressBar, QPushButton, QSplitter, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
-from .. import __version__
 from ..core.burn import SPEEDS
 from ..core import (PRESETS, DiscProject, Media, MediaError, Place, ProjectError, Scan, build_image,
                     burn_image, check_fits, check_space, detect, eject_disc, estimate_image_bytes,
@@ -37,7 +34,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 def work_dir() -> Path:
     """Images go in the cache folder, not /tmp, which may be RAM."""
-    base = Path(QStandardPaths.writableLocation(QStandardPaths.CacheLocation) or Path.home() / ".cache")
+    base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation) or Path.home() / ".cache")
     base = base.parent / "phosphor-burn" if base.name != "phosphor-burn" else base
     base.mkdir(parents=True, exist_ok=True)
     return base
@@ -51,7 +48,8 @@ class MainWindow(QMainWindow):
         self.project = DiscProject()
         self.scans: dict[str, Scan] = {}
         self.media = Media("/dev/sr0")
-        self.busy = False
+        self._busy_jobs = 0  # jobs that lock the window; see _run(hold=True)
+        self._burning = False
         self._last_detect = 0.0
         self._detecting = False
         self._detect_error = ""
@@ -72,6 +70,12 @@ class MainWindow(QMainWindow):
         self._poll.setInterval(4000)
         self._poll.timeout.connect(self._poll_disc)
         self._poll.start()
+
+    @property
+    def busy(self) -> bool:
+        """True while any job that locks the window runs. A count, not an on/off switch, so a
+        short job (mounting a drive) finishing can never unlock the window during a burn."""
+        return self._busy_jobs > 0
 
     def _build(self) -> None:
         root = QWidget()
@@ -112,7 +116,7 @@ class MainWindow(QMainWindow):
         self.disc_label.setObjectName("dim")
         v.addWidget(self.disc_label)
 
-        split = QSplitter(Qt.Horizontal)
+        split = QSplitter(Qt.Orientation.Horizontal)
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
@@ -136,7 +140,7 @@ class MainWindow(QMainWindow):
         nav.addWidget(self.hidden_box)
         lv.addLayout(nav)
 
-        browse = QSplitter(Qt.Horizontal)
+        browse = QSplitter(Qt.Orientation.Horizontal)
         side = QWidget()
         sv = QVBoxLayout(side)
         sv.setContentsMargins(0, 0, 0, 0)
@@ -160,16 +164,16 @@ class MainWindow(QMainWindow):
         self.history: list[str] = []
         self.model = QFileSystemModel()
         self.model.setRootPath("/")
-        self.model.setFilter(QDir.AllEntries | QDir.NoDotAndDotDot)
+        self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot)
         self.files = FileTree()
         self.files.setModel(self.model)
         self.files.setDragEnabled(True)
-        self.files.setDragDropMode(QAbstractItemView.DragOnly)
-        self.files.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.files.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
+        self.files.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.files.setColumnWidth(0, 260)
         self.files.hideColumn(2)
         self.files.doubleClicked.connect(self._file_double_clicked)
-        self.files.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.files.customContextMenuRequested.connect(self._files_menu)
         browse.addWidget(self.files)
         browse.setSizes([170, 420])
@@ -197,7 +201,7 @@ class MainWindow(QMainWindow):
         self.disc = DiscTree()
         self.disc.pathsDropped.connect(self.add_paths)
         self.disc.removeRequested.connect(self.remove_selected)
-        self.disc.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.disc.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.disc.customContextMenuRequested.connect(self._disc_menu)
         rv.addWidget(self.disc)
         split.addWidget(right)
@@ -296,8 +300,8 @@ class MainWindow(QMainWindow):
             self.navigate(self.history[-1], remember=False)
 
     def _toggle_hidden(self, on: bool) -> None:
-        flt = QDir.AllEntries | QDir.NoDotAndDotDot
-        self.model.setFilter(flt | QDir.Hidden if on else flt)
+        flt = QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot
+        self.model.setFilter(flt | QDir.Filter.Hidden if on else flt)
 
     def _file_double_clicked(self, index) -> None:
         if self.model.isDir(index):
@@ -309,28 +313,27 @@ class MainWindow(QMainWindow):
             self.places_list.clear()
             for pl in places:
                 item = QListWidgetItem(pl.name + (f"\n{pl.subtitle()}" if pl.kind == "drive" else ""))
-                item.setData(Qt.UserRole, pl)
+                item.setData(Qt.ItemDataRole.UserRole, pl)
                 self.places_list.addItem(item)
 
         self._run(lambda _p: list_places(), done)
 
     def _place_clicked(self, item: QListWidgetItem) -> None:
-        pl: Place = item.data(Qt.UserRole)
-        if pl.mounted:
+        pl: Place = item.data(Qt.ItemDataRole.UserRole)
+        if pl.path is not None:
             self.navigate(pl.path)
             return
+        if self.busy:
+            return
         self.status.setText(f"Mounting {pl.name}…")
-        self.busy = True
-        self.refresh()
 
         def done(path: str) -> None:
-            self.busy = False
-            self.refresh()
             self.refresh_places()
             if self.navigate(path):
                 self.status.setText(f"Mounted {pl.name} at {path}.")
 
-        self._run(lambda _p: mount_device(pl.device, self.places), done)
+        places, device = list(self.places), pl.device or ""
+        self._run(lambda _p: mount_device(device, places), done, hold=True)
 
     def capacity(self) -> tuple[int, str]:
         """A real burn always uses the disc's own size; the dropdown is for planning without one."""
@@ -407,7 +410,7 @@ class MainWindow(QMainWindow):
         b = self.blocker()
         self.hint.setVisible(not self.busy)
         self.hint_text.setText(msg)
-        kind = "ok" if ok else b[0]
+        kind = b[0] if b else "ok"
         if self.hint.property("kind") != kind:
             self.hint.setProperty("kind", kind)
             self.hint.style().unpolish(self.hint)
@@ -419,8 +422,9 @@ class MainWindow(QMainWindow):
         self.btn_burn.setEnabled(bool(self.project.entries) and not self.busy)
         self.btn_burn.setToolTip("" if ok else msg)
         for bt in (self.btn_add, self.btn_remove, self.btn_clear, self.btn_detect,
-                   self.btn_open, self.btn_verify):
+                   self.btn_open, self.btn_verify, self.label_edit, self.device):
             bt.setEnabled(not self.busy)
+        self.disc.setAcceptDrops(not self.busy)
 
     def _do_fix(self) -> None:
         b = self.blocker()
@@ -440,35 +444,46 @@ class MainWindow(QMainWindow):
 
     def eject(self) -> None:
         dev = self.device.text().strip()
-        self.busy = True
         self.status.setText("Opening the drive…")
-        self.refresh()
 
         def done(_r) -> None:
-            self.busy = False
             self.media = Media(dev)
             self.disc_label.setText(f"{dev}: tray open")
             self.status.setText("Tray open. Put in a blank disc and close the tray.")
             self.refresh()
 
-        self._run(lambda _p: eject_disc(dev), done)
+        self._run(lambda _p: eject_disc(dev), done, hold=True)
 
-    def _run(self, fn, on_done, on_progress=None) -> Worker:
+    def _run(self, fn, on_done, on_progress=None, hold: bool = False) -> Worker:
+        """Run fn off the window thread. hold=True locks the window until this job ends."""
         w = Worker(fn, self)
         self._workers.append(w)
+        if hold:
+            self._busy_jobs += 1
         if on_progress:
             w.progress.connect(on_progress)
         w.done.connect(on_done)
         w.failed.connect(self._failed)
-        w.finished.connect(lambda: self._workers.remove(w) if w in self._workers else None)
+
+        def finished() -> None:
+            if w in self._workers:
+                self._workers.remove(w)
+            if hold:
+                self._busy_jobs -= 1
+                if not self.busy:
+                    self.bar.setVisible(False)
+                self.refresh()
+
+        w.finished.connect(finished)
         w.start()
+        if hold:
+            self.refresh()
         return w
 
+    def running_jobs(self) -> int:
+        return sum(1 for w in self._workers if w.isRunning())
+
     def _failed(self, msg: str) -> None:
-        self.busy = False
-        self.bar.setVisible(False)
-        self.status.setText(f"Problem: {msg}")
-        self.refresh()
         self.status.setText(f"Problem: {msg}")
 
     def _show_progress(self, stage: str, done, total) -> None:
@@ -479,6 +494,9 @@ class MainWindow(QMainWindow):
         self.bar.setFormat(f"{names.get(stage, stage)} %p%".replace("%p%", f"{done * 100 // total if total else 0}%"))
 
     def _label_changed(self) -> None:
+        if self.busy:
+            self.label_edit.setText(self.project.label)
+            return
         try:
             self.project.set_label(self.label_edit.text().strip())
         except ProjectError as exc:
@@ -493,9 +511,7 @@ class MainWindow(QMainWindow):
         self._last_detect = time.monotonic()
         self._detecting = True
         if not auto:
-            self.busy = True
             self.status.setText("Reading the disc…")
-            self.refresh()
 
         def job(_p):
             try:
@@ -506,7 +522,6 @@ class MainWindow(QMainWindow):
         def done(m) -> None:
             self._detecting = False
             if not auto:
-                self.busy = False
                 self.status.setText("")
             if isinstance(m, str):
                 self._detect_error = m
@@ -518,12 +533,12 @@ class MainWindow(QMainWindow):
                 self.disc_label.setText(m.describe())
             self.refresh()
 
-        w = self._run(job, done)
+        w = self._run(job, done, hold=not auto)
         w.failed.connect(lambda _m: setattr(self, "_detecting", False))
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.ActivationChange and self.isActiveWindow() and not self.busy \
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self.busy \
                 and time.monotonic() - self._last_detect > 15:
             self.detect_disc(auto=True)
 
@@ -555,14 +570,25 @@ class MainWindow(QMainWindow):
         rm = menu.addAction("Remove from disc")
         rm.setEnabled(bool(self.disc.selectedItems()) and not self.busy)
         rm.triggered.connect(self.remove_selected)
-        menu.addAction("Clear the disc").triggered.connect(self.clear_all)
+        clr = menu.addAction("Clear the disc")
+        clr.setEnabled(not self.busy)
+        clr.triggered.connect(self.clear_all)
         return menu
 
     def add_selected(self) -> None:
         idx = list(self.files.selectionModel().selectedRows(0))
         self.add_paths([self.model.filePath(i) for i in idx])
 
+    def _locked(self) -> bool:
+        """The disc's contents may not change while a job runs: a burn reads them from its own copy,
+        and a change half-way would make the disc disagree with its checksum list."""
+        if self.busy:
+            self.status.setText("Wait until the current job finishes before changing the disc.")
+        return self.busy
+
     def add_paths(self, paths: list[str]) -> None:
+        if self._locked():
+            return
         for path in paths:
             try:
                 entry = self.project.add(path)
@@ -570,7 +596,7 @@ class MainWindow(QMainWindow):
                 self.status.setText(f"Problem: {exc}")
                 continue
             item = QTreeWidgetItem([entry.name, "measuring…", ""])
-            item.setData(0, Qt.UserRole, entry.name)
+            item.setData(0, Qt.ItemDataRole.UserRole, entry.name)
             self.disc.addTopLevelItem(item)
             self._run(lambda _p, e=entry: (e.name, scan_path(e.src, e.name)),
                       lambda res, it=item: self._scanned(it, res))
@@ -589,14 +615,18 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def remove_selected(self) -> None:
+        if self._locked():
+            return
         for it in self.disc.selectedItems():
-            name = it.data(0, Qt.UserRole)
+            name = it.data(0, Qt.ItemDataRole.UserRole)
             self.project.remove(name)
             self.scans.pop(name, None)
             self.disc.takeTopLevelItem(self.disc.indexOfTopLevelItem(it))
         self.refresh()
 
     def clear_all(self) -> None:
+        if self._locked():
+            return
         self.project.clear()
         self.scans.clear()
         self.disc.clear()
@@ -605,16 +635,16 @@ class MainWindow(QMainWindow):
     def build_confirm(self, text: str, write_once: bool = False) -> tuple[QMessageBox, QPushButton]:
         """The one place a burn is agreed to (D4). A write-once disc adds a tick box to it (D19)."""
         box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
+        box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle("Burn this disc?")
         box.setText(text)
-        burn = box.addButton("Burn it", QMessageBox.AcceptRole)
-        cancel = box.addButton("Cancel", QMessageBox.RejectRole)
+        burn = box.addButton("Burn it", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(cancel)
         if write_once:
             tick = QCheckBox("I understand this disc is write-once and can never be erased", box)
             box.setCheckBox(tick)
-            box._tick = tick  # keep the Python wrapper alive as long as the dialog
+            box.setProperty("tick", tick)  # keep the Python wrapper alive as long as the dialog
             burn.setEnabled(False)
             tick.toggled.connect(burn.setEnabled)
         return box, burn
@@ -624,28 +654,26 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is burn and burn.isEnabled()
 
-    def explain_block(self, b: tuple[str, str, str]) -> QMessageBox:
+    def explain_block(self, b: tuple[str, str, str]) -> tuple[QMessageBox, QPushButton | None]:
         box = QMessageBox(self)
-        box.setIcon(QMessageBox.Information)
+        box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("Not ready to burn yet")
         box.setText(b[1])
         fix = None
         if b[2]:
             fix = box.addButton({"detect": "Check disc now", "eject": "Eject disc"}[b[2]],
-                                QMessageBox.ActionRole)
-        box.addButton("OK", QMessageBox.AcceptRole)
-        box.setProperty("fix", b[2])
-        box._fix_button = fix
-        return box
+                                QMessageBox.ButtonRole.ActionRole)
+        box.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
+        return box, fix
 
     def start_burn(self) -> None:
         if self.busy:
             return
         b = self.blocker()
         if b:
-            box = self.explain_block(b)
+            box, fix = self.explain_block(b)
             box.exec()
-            if box._fix_button is not None and box.clickedButton() is box._fix_button:
+            if fix is not None and box.clickedButton() is fix:
                 self._do_fix()
             return
         cap, src = self.capacity()
@@ -665,6 +693,11 @@ class MainWindow(QMainWindow):
                    ("This cannot be undone. " if self.media.write_once else "") +
                    "The data is NOT encrypted.\n"
                    "Anything secret (keys, tokens, .env files) will be readable by anyone with the disc."))
+        if sc.secrets:
+            shown = "\n".join(f"  {s}" for s in sc.secrets[:8])
+            more = f"\n  …and {len(sc.secrets) - 8} more" if len(sc.secrets) > 8 else ""
+            text += ("\n\nTHESE LOOK LIKE SECRETS (keys, passwords, tokens):\n" + shown + more +
+                     "\nIf they should not be on a disc anyone could read, Cancel and remove them.")
         once = bool(self.media.write_once and not self.test_dir)
         if not self.confirm_burn(text, once):
             self.status.setText("Cancelled. Nothing was written.")
@@ -672,14 +705,14 @@ class MainWindow(QMainWindow):
         self._burn_confirmed()
 
     def _burn_confirmed(self) -> None:
-        project = self.project
+        # The job works from its own copy, so nothing done in the window can change it.
+        project = DiscProject(self.project.label)
+        project.entries = list(self.project.entries)
         dev = self.device.text().strip()
         test_dir = self.test_dir
-        media = self.media
         speed = self.speed_combo.currentData()
-        self.busy = True
+        self._burning = True
         self.bar.setVisible(True)
-        self.refresh()
         self.status.setText("Working…")
 
         def job(progress):
@@ -696,7 +729,8 @@ class MainWindow(QMainWindow):
                     burn_image(img, f"stdio:{target}", confirmed=True, eject=False, speed=speed, progress=progress)
                     res = verify_image(target, progress)
                     return f"Test finished. {res.summary()}. File: {target}"
-                check_fits(img, media)
+                # Read the disc again now: it may have been swapped since it was last checked.
+                check_fits(img, detect(dev))
                 burn_image(img, dev, confirmed=True, eject=True, speed=speed, progress=progress)
                 return (f"Burned {info.files} files. The disc was ejected. Put it back in the drive, "
                         "wait for it to spin up, then click Verify disc.")
@@ -704,40 +738,40 @@ class MainWindow(QMainWindow):
                 shutil.rmtree(tmp, ignore_errors=True)
 
         def done(msg: str) -> None:
-            self.busy = False
-            self.bar.setVisible(False)
             if not test_dir:
                 self.media = Media(dev)  # ejected; the watcher reads it again when it goes back in
                 self.disc_label.setText(f"{dev}: tray open")
             self.status.setText(msg)
             self.refresh()
 
-        self._run(job, done, self._show_progress)
+        w = self._run(job, done, self._show_progress, hold=True)
+        w.finished.connect(lambda: setattr(self, "_burning", False))
+
+    def closeEvent(self, event) -> None:
+        """Closing mid-burn would leave xorriso writing with nobody watching, so it is refused."""
+        if self._burning:
+            QMessageBox.warning(self, "A burn is running",
+                                "Phosphor Burn is writing a disc. Closing now could ruin it.\n\n"
+                                "Wait until the burn finishes, then close.")
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def verify_disc(self) -> None:
         dev = self.device.text().strip()
-        self.busy = True
         self.bar.setVisible(True)
-        self.refresh()
         self.status.setText("Verifying the disc…")
 
         def done(res) -> None:
-            self.busy = False
-            self.bar.setVisible(False)
-            self.refresh()
             self.status.setText(f"Disc check ({res.fstype or 'unknown filesystem'}): {res.summary()}")
 
-        self._run(lambda p: verify_device(dev, p), done, self._show_progress)
+        self._run(lambda p: verify_device(dev, p), done, self._show_progress, hold=True)
 
     def open_disc(self) -> None:
         dev = self.device.text().strip()
 
         def done(res) -> None:
-            self.busy = False
-            self.refresh()
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(res[0])))
             self.status.setText(f"Opened {res[0]} ({res[1]}). The disc is read-only.")
 
-        self.busy = True
-        self.refresh()
-        self._run(lambda _p: mount_for_verify(dev), done)
+        self._run(lambda _p: mount_for_verify(dev), done, hold=True)

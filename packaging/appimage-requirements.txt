@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+# Exactly what goes into the AppImage (D23). pip installs these with --require-hashes, so a
+# changed or swapped file stops the build. To update: change a version here, replace its hash
+# with the one PyPI lists for that file, then rebuild and re-read the notices it writes.
+# The Qt version here must match QT_VERSION in scripts/build-appimage.sh.
+PySide6-Essentials==6.12.1 \
+    --hash=sha256:a00502f8690532b30eb5a40fc2b9268cb43448c668030812f29b542c09f5cec2
+shiboken6==6.12.1 \
+    --hash=sha256:d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03
+pycdlib==1.23.0 \
+    --hash=sha256:c45d8b18b49a9845e1548c697441632dbd87b29f20ecee819837577f11724a77

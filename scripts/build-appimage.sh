@@ -2,36 +2,49 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
 # Build Phosphor Burn as one AppImage: its own Python, Qt and Phosphor Burn in a single file
-# that runs on x86_64 Linux without installing anything into the system.
+# that runs on x86_64 Linux with glibc 2.34 or newer, without installing anything.
 #
 #   scripts/build-appimage.sh [OUTPUT_FOLDER]      (default: dist/ in the source folder)
 #
-# Inside: CPython from python-build-standalone (fetched with uv), PySide6-Essentials (Qt Core,
-# GUI, Widgets), pycdlib, and Phosphor Burn. Not inside: xorriso, udisks, lsblk and eject. Those
-# talk to the drive, belong to the system, and every distro packages them; the app names the
-# install command for the distro when one is missing (D21).
+# Everything that goes in is pinned and checked (D23):
+#   CPython        python-build-standalone release PBS_RELEASE below, by SHA-256
+#   PySide6, shiboken6, pycdlib   packaging/appimage-requirements.txt, by SHA-256 (pip --require-hashes)
+#   Qt's notices   Qt's own source at QT_VERSION, which must match the PySide6 that was installed
+# Not inside: xorriso, udisks, lsblk and eject. Those talk to the drive, belong to the system,
+# and every distro packages them (D21).
 #
-# Updates: the AppImage carries GitHub-release update information, and the build writes a
-# .zsync file beside it. AppImageUpdate, Gear Lever and similar tools use these to download only
-# the changed parts of a newer release. Nothing in the app itself checks for updates.
+# Then it removes what the app never loads (scripts/appimage_trim.py), writes the licence
+# notices for exactly what is left (scripts/appimage_notices.py, which fails the build if one is
+# missing), and starts the app to prove the trimmed copy still works.
 #
-# It also writes Phosphor-Burn-VERSION-sources.tar: Phosphor Burn's source, the source packages
-# of the LGPL parts inside (pycdlib, PySide6, shiboken6), and SOURCES.txt naming the version and
-# source of everything else. Publish it beside the AppImage (docs/LICENSING.md).
+# Updates: the AppImage carries GitHub-release update information and the build writes a .zsync
+# file beside it, for AppImageUpdate and similar tools. The app itself never checks for updates.
 #
-# Needs: bash, curl, python3, zsyncmake (package zsync) for the update file, about 1 GB free.
-# Offline or behind a proxy: PB_PYTHON_DIR=<an unpacked python-build-standalone cpython-3.12
-# folder> skips uv, APPIMAGETOOL=<appimagetool binary> skips its download.
-# UPDATE_INFO="" builds without update information (for a local test build).
+# It also writes Phosphor-Burn-VERSION-sources.tar: Phosphor Burn's source, pycdlib's source,
+# and SOURCES.txt saying exactly where the source of everything else is. Publish it beside the
+# AppImage.
+#
+# Needs: bash, curl, git, python3, tar with zstd, readelf (binutils), zsyncmake (zsync), ~2 GB.
+# Offline: PB_PYTHON_ARCHIVE and PB_PYTHON_FULL_ARCHIVE (the two python-build-standalone files),
+# QT_SRC_DIR (a folder holding qtbase/ and qtsvg/ checkouts), APPIMAGETOOL (the tool), and a
+# pip that can reach the wheels. UPDATE_INFO="" builds without update information.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$SRC/dist}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"  # absolute: the packing step runs inside $OUT (0.1.1's CI build failed on this)
+
 PY="3.12"
+PY_FULL="3.12.16"
+PBS_RELEASE="20261211"
+PBS_SHA_INSTALL="cd959f38722c05b785b263c2514ef9fae32ee0f216de415986e673d6af73dda7"
+PBS_SHA_FULL="92d5f5b5020b6e55685ed5893cd5d8701ee948a4da940cfaac7f9532214dd861"
+QT_VERSION="6.12.1"
 ARCH="x86_64"
 NAME="Phosphor-Burn"
+PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/$PBS_RELEASE"
+PBS_BASE="cpython-$PY_FULL+$PBS_RELEASE-$ARCH-unknown-linux-gnu"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/phosphor_burn/__init__.py")"
 UPDATE_INFO="${UPDATE_INFO-gh-releases-zsync|The-Cate-Tech|phosphor-burn|latest|$NAME-*-$ARCH.AppImage.zsync}"
@@ -40,116 +53,122 @@ trap 'rm -rf "$WORK"' EXIT
 APPDIR="$WORK/$NAME.AppDir"
 
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+fetch() {  # fetch URL FILE SHA256: download unless given, then check the hash
+    local url="$1" file="$2" sha="$3"
+    [ -f "$file" ] || curl -fsSL --retry 3 -o "$file" "$url"
+    echo "$sha  $file" | sha256sum -c --quiet - || { echo "checksum mismatch: $url" >&2; exit 1; }
+}
 
-say "Phosphor Burn $VERSION: a relocatable Python $PY"
-if [ -n "${PB_PYTHON_DIR:-}" ]; then
-    PYSRC="$PB_PYTHON_DIR"
-else
-    python3 -m venv "$WORK/tools"
-    "$WORK/tools/bin/pip" install --quiet uv
-    UV_PYTHON_INSTALL_DIR="$WORK/pythons" UV_PYTHON_BIN_DIR="$WORK/bin" UV_CACHE_DIR="$WORK/cache" \
-        "$WORK/tools/bin/uv" python install "$PY" >/dev/null
-    PYSRC="$(ls -d "$WORK"/pythons/cpython-"$PY".*-linux-"$ARCH"-gnu | head -1)"
-fi
-mkdir -p "$APPDIR/usr"
-cp -a "$PYSRC" "$APPDIR/usr/python"
+say "Phosphor Burn $VERSION: CPython $PY_FULL (python-build-standalone $PBS_RELEASE)"
+PA="${PB_PYTHON_ARCHIVE:-$WORK/python.tar.gz}"
+PF="${PB_PYTHON_FULL_ARCHIVE:-$WORK/python-full.tar.zst}"
+fetch "$PBS_URL/${PBS_BASE//+/%2B}-install_only.tar.gz" "$PA" "$PBS_SHA_INSTALL"
+fetch "$PBS_URL/${PBS_BASE//+/%2B}-pgo%2Blto-full.tar.zst" "$PF" "$PBS_SHA_FULL"
+mkdir -p "$APPDIR/usr" "$WORK/pbs"
+tar xzf "$PA" -C "$APPDIR/usr"                                   # -> usr/python
+tar --zstd -xf "$PF" -C "$WORK/pbs" python/PYTHON.json python/licenses   # notices only
 PYBIN="$APPDIR/usr/python/bin/python3"
 rm -f "$APPDIR/usr/python/lib/python$PY/EXTERNALLY-MANAGED"
+"$PYBIN" -I -c "import sys; assert sys.version.startswith('$PY_FULL'), sys.version"
 
-say "Phosphor Burn and what it needs"
+say "PySide6, pycdlib and Phosphor Burn (pinned, hash-checked)"
 export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
-"$PYBIN" -m pip install --quiet --no-cache-dir --upgrade pip
-"$PYBIN" -m pip install --quiet --no-cache-dir "PySide6-Essentials>=6.7" "pycdlib>=1.14"
-"$PYBIN" -m pip install --quiet --no-cache-dir --no-deps "$SRC"
-"$PYBIN" -I -c "import PySide6.QtWidgets, pycdlib, phosphor_burn"
-
-say "Trimming"
-LIB="$APPDIR/usr/python/lib/python$PY"
-rm -rf "$LIB/test" "$LIB/idlelib" "$LIB/tkinter" "$LIB/turtledemo" "$LIB/ensurepip" \
-       "$APPDIR/usr/python/lib/libtcl"* "$APPDIR/usr/python/lib/libtk"* \
-       "$APPDIR/usr/python/lib/tcl"* "$APPDIR/usr/python/lib/tk"* \
-       "$APPDIR/usr/python/share" "$APPDIR/usr/python/include"
-find "$APPDIR/usr/python" -name __pycache__ -prune -exec rm -rf {} +
-rm -rf "$LIB/site-packages/PySide6/"{assistant,designer,linguist,lrelease,lupdate,qmllint,qmlformat,qmlls,qmlsc,qsb,balsam,balsamui,svgtoqml}* 2>/dev/null || true
-rm -rf "$LIB/site-packages/PySide6/include" "$LIB/site-packages/PySide6/typesystems" \
-       "$LIB/site-packages/PySide6/glue" "$LIB/site-packages/PySide6/scripts" 2>/dev/null || true
-"$PYBIN" -I -m compileall -q -j 0 "$LIB" >/dev/null 2>&1 || true
+"$PYBIN" -I -m pip install --quiet --no-cache-dir --only-binary=:all: --require-hashes \
+    -r "$SRC/packaging/appimage-requirements.txt"
+"$PYBIN" -I -m pip install --quiet --no-cache-dir --no-deps --no-build-isolation "$SRC" 2>/dev/null \
+    || "$PYBIN" -I -m pip install --quiet --no-cache-dir --no-deps "$SRC"
+got_qt="$("$PYBIN" -I -c 'from PySide6.QtCore import qVersion; print(qVersion())')"
+[ "$got_qt" = "$QT_VERSION" ] || { echo "PySide6 brought Qt $got_qt, QT_VERSION says $QT_VERSION" >&2; exit 1; }
 
 say "libxcb-cursor for Qt's X11 window"
-# Qt 6.5+ needs libxcb-cursor to open a window on X11, and some Debian and Ubuntu installs
-# lack it. It is small and MIT, and goes beside Qt's libraries, where the xcb plugin looks first.
-QTLIB="$LIB/site-packages/PySide6/Qt/lib"
-cursor=""
-for c in /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 /usr/lib64/libxcb-cursor.so.0 \
-         /usr/lib/libxcb-cursor.so.0; do
+# Qt needs libxcb-cursor to open a window on X11. Some Debian and Ubuntu installs lack it and the
+# PySide6 wheel does not ship it, so it goes beside Qt's libraries with its MIT notice.
+QTLIB="$APPDIR/usr/python/lib/python$PY/site-packages/PySide6/Qt/lib"
+cursor="" cursor_lic=""
+for c in /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0 /usr/lib64/libxcb-cursor.so.0 /usr/lib/libxcb-cursor.so.0; do
     if [ -e "$c" ]; then cursor="$c"; break; fi
 done
+for c in /usr/share/doc/libxcb-cursor0/copyright /usr/share/licenses/xcb-util-cursor/COPYING \
+         /usr/share/licenses/xcb-util-cursor/LICENSE /usr/share/doc/xcb-util-cursor/COPYING; do
+    if [ -f "$c" ]; then cursor_lic="$c"; break; fi
+done
 if [ -n "$cursor" ]; then
+    [ -n "$cursor_lic" ] || { echo "found $cursor but not its licence file" >&2; exit 1; }
     cp -L "$cursor" "$QTLIB/libxcb-cursor.so.0"
-    mkdir -p "$APPDIR/usr/share/doc/phosphor-burn/licenses/libxcb-cursor"
-    for c in /usr/share/doc/libxcb-cursor0/copyright /usr/share/licenses/xcb-util-cursor/COPYING; do
-        if [ -f "$c" ]; then cp "$c" "$APPDIR/usr/share/doc/phosphor-burn/licenses/libxcb-cursor/"; break; fi
-    done
     echo "bundled $cursor"
+elif [ -n "${REQUIRE_XCB_CURSOR:-}" ]; then
+    echo "libxcb-cursor is not on this build machine (REQUIRE_XCB_CURSOR is set)" >&2; exit 1
 else
-    echo "libxcb-cursor isn't on this build machine: the AppImage will need the system's"
+    echo "WARNING: libxcb-cursor is not on this build machine; the AppImage will need the system's" >&2
 fi
 
-say "Licences, notices and the source package"
+say "Removing what the app never loads"
+python3 "$SRC/scripts/appimage_trim.py" "$APPDIR"
+find "$APPDIR/usr/python" -name __pycache__ -prune -exec rm -rf {} +
+"$PYBIN" -I -m compileall -q -j 0 "$APPDIR/usr/python/lib/python$PY" >/dev/null 2>&1 || true
+
+say "Qt's attributions at $QT_VERSION"
+QTS="${QT_SRC_DIR:-$WORK/qt}"
+for mod in qtbase qtsvg; do
+    if [ ! -d "$QTS/$mod" ]; then
+        git clone -q --depth 1 --branch "v$QT_VERSION" --filter=blob:none --sparse \
+            "https://github.com/qt/$mod.git" "$QTS/$mod" 2>/dev/null
+        git -C "$QTS/$mod" sparse-checkout set --no-cone '**/qt_attribution.json' \
+            '**/3rdparty/**/LICENSE*' '**/3rdparty/**/COPYING*' '**/3rdparty/**/*LICENSE*' '/LICENSES/'
+    fi
+done
+
+say "Licences and notices"
 DOC="$APPDIR/usr/share/doc/phosphor-burn"
 mkdir -p "$DOC"
 cp "$SRC/LICENSE" "$SRC/THIRD-PARTY.md" "$SRC/TRADEMARKS.md" "$DOC/"
 cp "$SRC/LICENSE" "$APPDIR/LICENSE"
+if [ -n "$cursor" ]; then
+    mkdir -p "$DOC/licenses/libxcb-cursor"
+    cp "$cursor_lic" "$DOC/licenses/libxcb-cursor/$(basename "$cursor_lic")"
+fi
+PBS_RELEASE="$PBS_RELEASE" python3 "$SRC/scripts/appimage_notices.py" "$APPDIR" "$DOC" "$WORK/pbs/python" "$QTS/qtbase" "$QTS/qtsvg"
+
 SOURCES="$WORK/$NAME-$VERSION-sources"
 mkdir -p "$SOURCES"
-"$PYBIN" -I - "$DOC" "$SOURCES" "$VERSION" <<'PYEOF'
-import importlib.metadata as md, json, shutil, sys, urllib.request
-from pathlib import Path
-doc, sources, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-lines = [f"Phosphor Burn {version}: what is inside this AppImage and where its source is.",
-         f"Phosphor Burn's own source: Phosphor-Burn-{version}-source.tar.gz in this archive.", ""]
-for d in sorted(md.distributions(), key=lambda d: d.metadata["Name"].lower()):
-    m = d.metadata
-    name = m["Name"]
-    lic = m.get("License-Expression") or (m.get("License") or "").split("\n")[0][:80] or \
-        "; ".join(c.split("::")[-1].strip() for c in m.get_all("Classifier") or []
-                  if c.startswith("License"))
-    url = m.get("Home-page") or next((u.split(",", 1)[1].strip() for u in
-                                      m.get_all("Project-URL") or []), "")
-    lines.append(f"{name} {d.version}\n  licence: {lic}\n  source: {url}\n"
-                 f"  pypi:   https://pypi.org/project/{name}/{d.version}/")
-    for f in d.files or []:
-        if any(k in f.name.upper() for k in ("LICEN", "COPYING", "NOTICE")):
-            dest = doc / "licenses" / "python" / name / f.name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                shutil.copyfile(d.locate_file(f), dest)
-            except OSError:
-                pass
-lines += ["", "Inside PySide6-Essentials: Qt 6 (LGPL-3.0). Source: https://download.qt.io/"
-          "official_releases/qt/ (the version above), and PySide6's at "
-          "https://download.qt.io/official_releases/QtForPython/pyside6/",
-          "CPython: https://www.python.org/downloads/source/ (python-build-standalone: "
-          "https://github.com/astral-sh/python-build-standalone)",
-          "", "Not inside, used from the system: xorriso, udisks2, lsblk, eject.",
-          "", "Written offer: THIRD-PARTY.md."]
-(doc / "SOURCES.txt").write_text("\n".join(lines) + "\n")
-shutil.copyfile(doc / "SOURCES.txt", sources / "SOURCES.txt")
-# Source packages of the LGPL parts. PySide6's wheels have no sdist on PyPI; its source is at
-# download.qt.io as listed above.
-for spec in ("pycdlib",):
-    try:
-        ver = md.version(spec)
-        info = json.load(urllib.request.urlopen(
-            f"https://pypi.org/pypi/{spec}/{ver}/json", timeout=60))
-        sd = next(u for u in info["urls"] if u["packagetype"] == "sdist")
-        with urllib.request.urlopen(sd["url"], timeout=300) as r, \
-                open(sources / sd["filename"], "wb") as out:
-            shutil.copyfileobj(r, out)
-        print(f"  source: {sd['filename']}")
-    except Exception as exc:  # say so: the release needs it
-        print(f"  WARNING: no source package for {spec}: {exc}", file=sys.stderr)
-PYEOF
+cat > "$DOC/SOURCES.txt" <<EOF
+Phosphor Burn $VERSION: where the source of everything in this AppImage is.
+
+Phosphor Burn (GPL-3.0-or-later)
+  Phosphor-Burn-$VERSION-source.tar.gz in Phosphor-Burn-$VERSION-sources.tar, published with
+  this AppImage at https://github.com/The-Cate-Tech/phosphor-burn/releases/tag/v$VERSION
+  and in git at https://github.com/The-Cate-Tech/phosphor-burn (tag v$VERSION)
+
+pycdlib 1.23.0 (LGPL-2.1-only)
+  pycdlib-1.23.0.tar.gz in the same sources archive, and https://pypi.org/project/pycdlib/1.23.0/
+
+Qt $QT_VERSION (LGPL-3.0-only): the qtbase and qtsvg modules
+  https://download.qt.io/archive/qt/${QT_VERSION%.*}/$QT_VERSION/submodules/
+  https://github.com/qt/qtbase/tree/v$QT_VERSION  and  https://github.com/qt/qtsvg/tree/v$QT_VERSION
+
+Qt for Python $QT_VERSION: PySide6 and shiboken6 (LGPL-3.0-only)
+  https://download.qt.io/official_releases/QtForPython/pyside6/
+  https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v$QT_VERSION
+
+ICU (Unicode-3.0), shipped inside the PySide6 wheel
+  https://github.com/unicode-org/icu/releases
+
+CPython $PY_FULL and the libraries compiled into it (OpenSSL, libffi, expat, zlib, bzip2, xz,
+SQLite, mpdecimal, libuuid): python-build-standalone release $PBS_RELEASE
+  https://github.com/astral-sh/python-build-standalone/releases/tag/$PBS_RELEASE
+  (each library's version and source are listed in that release's PYTHON.json)
+
+Written offer: for three years from the date of this release, Dennis Godowsky will provide the
+complete corresponding source code of the LGPL parts above (Qt, PySide6, shiboken6, pycdlib),
+for no more than the cost of providing it, to anyone who asks by opening an issue at
+https://github.com/The-Cate-Tech/phosphor-burn/issues
+
+Not inside, used from the system: xorriso, udisks2, util-linux (lsblk, findmnt, eject).
+EOF
+cp "$DOC/SOURCES.txt" "$SOURCES/SOURCES.txt"
+cp -r "$DOC/licenses" "$SOURCES/licenses"
+fetch "https://files.pythonhosted.org/packages/11/60/dabeabf9dd3f04f4db5cf2d3929a54de64fedbe8ca83eae29909ec83c1cd/pycdlib-1.23.0.tar.gz" \
+    "$SOURCES/pycdlib-1.23.0.tar.gz" "b187faacc92b0f49af14c49a9bdd039f3195b9e79269850f0f990547e0a38c79"
 if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
     git -C "$SRC" archive --format=tar.gz --prefix="phosphor-burn-$VERSION/" \
         -o "$SOURCES/$NAME-$VERSION-source.tar.gz" HEAD
@@ -158,6 +177,8 @@ else
         --exclude=.venv --exclude=build --exclude=dist --exclude=__pycache__ \
         --transform "s,^$(basename "$SRC"),phosphor-burn-$VERSION," "$(basename "$SRC")"
 fi
+# Nothing in the AppImage installs packages, so pip must not be in it.
+[ ! -d "$APPDIR/usr/python/lib/python$PY/site-packages/pip" ] || { echo "pip was not removed" >&2; exit 1; }
 
 say "Launcher, menu entry and icon"
 cat > "$APPDIR/AppRun" <<'EOF'
@@ -174,14 +195,26 @@ grep -q '^X-AppImage-Version=' "$APPDIR/phosphor-burn.desktop" \
 cp "$SRC/data/phosphor-burn-256.png" "$APPDIR/phosphor-burn.png"
 ln -s phosphor-burn.png "$APPDIR/.DirIcon"
 
+say "Does the trimmed copy still start?"
+"$APPDIR/AppRun" --version
+QT_QPA_PLATFORM=offscreen "$APPDIR/usr/python/bin/python3" -I -c '
+import sys
+from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QIcon
+app = QApplication(sys.argv[:1])
+from phosphor_burn.ui.window import MainWindow, DATA_DIR
+w = MainWindow(); w._poll.stop(); w.show(); app.processEvents()
+assert not QIcon(str(DATA_DIR / "phosphor-burn.svg")).isNull(), "SVG icon support is missing"
+print("window and SVG icon: ok")
+' 2>&1 | grep -v "^QStandardPaths"
+
 say "Packing"
 if [ -n "${APPIMAGETOOL:-}" ]; then
     cp "$APPIMAGETOOL" "$WORK/appimagetool"
 else
-    curl -fsSL -o "$WORK/appimagetool" "$TOOL_URL"
+    curl -fsSL --retry 3 -o "$WORK/appimagetool" "$TOOL_URL"
 fi
 chmod 755 "$WORK/appimagetool"
-mkdir -p "$OUT"
 TARGET="$OUT/$NAME-$VERSION-$ARCH.AppImage"
 UPD=()
 if [ -n "$UPDATE_INFO" ]; then

@@ -59,12 +59,12 @@ def test_real_burn_explains_what_is_missing(app, tree):
     w.refresh()
     assert "already has data" in w.hint_text.text() and w.btn_fix.text() == "Eject disc"
     assert w.meter.capacity != 100 * 2048  # a used disc's leftover space is not the meter's size
-    box = w.explain_block(w.blocker())
-    assert "already has data" in box.text() and box._fix_button.text() == "Eject disc"
+    box, fix = w.explain_block(w.blocker())
+    assert "already has data" in box.text() and fix.text() == "Eject disc"
     called = []
     w.confirm_burn = lambda text, once=False: called.append(text)
-    w.explain_block = lambda b: type("B", (), {"exec": lambda s: 0, "_fix_button": None,
-                                                "clickedButton": lambda s: None})()
+    w.explain_block = lambda b: (type("B", (), {"exec": lambda s: 0,
+                                                 "clickedButton": lambda s: None})(), None)
     w.start_burn()
     assert not called  # a disc with data never reaches the confirm dialog
     w.media = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
@@ -221,8 +221,6 @@ def test_no_disc_is_not_an_error_on_startup(app, tmp_path, monkeypatch):
 
 
 def test_context_menu_adds_to_disc(app, tree, tmp_path, monkeypatch):
-    from PySide6.QtCore import QPoint
-    from PySide6.QtWidgets import QMenu
     w = MainWindow(test_target=str(tmp_path / "o"))
     w.show()
     w.navigate(str(tree))
@@ -244,7 +242,7 @@ def test_drop_outline_and_drag_badge(app):
     w.show()
     mime = QMimeData()
     mime.setUrls([QUrl.fromLocalFile("/tmp")])
-    ev = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+    ev = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     w.disc.dragEnterEvent(ev)
     assert w.disc.dropping and ev.isAccepted()
     from PySide6.QtGui import QDragLeaveEvent
@@ -254,7 +252,7 @@ def test_drop_outline_and_drag_badge(app):
     assert pm.width() > 40
     bad = QMimeData()
     bad.setText("not a file")
-    ev2 = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, bad, Qt.LeftButton, Qt.NoModifier)
+    ev2 = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, bad, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     w.disc.dragEnterEvent(ev2)
     assert not w.disc.dropping
 
@@ -296,3 +294,105 @@ def test_write_once_is_acknowledged_in_the_confirm_dialog(app, tree):
 def test_speed_defaults_to_4x(app):
     w = MainWindow()
     assert w.speed_combo.currentData() == "4b"
+
+
+def test_a_short_job_cannot_unlock_the_window_during_a_long_one(app, tree):
+    import threading
+    w = MainWindow()
+    w._poll.stop()
+    assert wait(app, lambda: not w._detecting)
+    gate = threading.Event()
+    w._run(lambda _p: gate.wait(30), lambda _r: None, hold=True)   # stands in for a burn
+    assert w.busy
+    w._run(lambda _p: None, lambda _r: None, hold=True)            # e.g. mounting a drive
+    assert wait(app, lambda: w._busy_jobs == 1)
+    assert w.busy and not w.btn_clear.isEnabled() and not w.disc.acceptDrops()
+    w.add_paths([str(tree)])
+    assert not w.project.entries and "Wait until" in w.status.text()
+    w._failed("a scan went wrong")                                  # a failure must not unlock it
+    assert w.busy
+    gate.set()
+    assert wait(app, lambda: not w.busy)
+    assert w.btn_clear.isEnabled() and w.disc.acceptDrops()
+
+
+def test_closing_is_refused_during_a_burn(app, monkeypatch):
+    from PySide6.QtGui import QCloseEvent
+    from phosphor_burn.ui import window as wm
+    monkeypatch.setattr(wm.QMessageBox, "warning", lambda *a, **k: None)
+    w = MainWindow()
+    w._poll.stop()
+    w._burning = True
+    ev = QCloseEvent()
+    w.closeEvent(ev)
+    assert not ev.isAccepted()
+    w._burning = False
+    ev = QCloseEvent()
+    w.closeEvent(ev)
+    assert ev.isAccepted()
+
+
+def test_the_disc_is_read_again_just_before_burning(app, tree, monkeypatch):
+    """A disc swapped after it was checked must not be written to."""
+    from phosphor_burn.ui import window as wm
+    blank = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
+    used = Media("/dev/sr0", "d", "BD-R sequential recording", "appendable", 1000)
+    reads = []
+    monkeypatch.setattr(wm, "detect", lambda dev: reads.append(dev) or (blank if len(reads) == 1 else used))
+    burned = []
+    monkeypatch.setattr(wm, "burn_image", lambda *a, **k: burned.append(a))
+    monkeypatch.setattr(wm, "work_dir", lambda: tree.parent)
+    w = MainWindow()
+    w._poll.stop()
+    assert wait(app, lambda: w.media.is_blank)
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    w.confirm_burn = lambda text, once=False: True
+    w.start_burn()
+    assert wait(app, lambda: not w.busy, 120)
+    assert not burned and "not blank" in w.status.text() and len(reads) >= 2
+
+
+def test_confirm_lists_likely_secrets(app, tmp_path):
+    d = tmp_path / "proj"
+    d.mkdir()
+    (d / ".env").write_text("TOKEN=x")
+    (d / "notes.txt").write_text("x")
+    w = MainWindow(test_target=str(tmp_path / "out"))
+    w._poll.stop()
+    w.add_paths([str(d)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    seen = {}
+    w.confirm_burn = lambda text, once=False: seen.update(t=text) and False
+    w.start_burn()
+    assert "LOOK LIKE SECRETS" in seen["t"] and "proj/.env" in seen["t"]
+
+
+def test_test_mode_folder_argument_is_optional(monkeypatch):
+    from phosphor_burn.ui import app as appmod
+    got = {}
+
+    class FakeWin:
+        def __init__(self, look, test_target):
+            got.update(look=look, test=test_target)
+
+        def show(self):
+            pass
+
+        def running_jobs(self):
+            return 0
+
+    class FakeApp:
+        def __init__(self, *a):
+            pass
+
+        def __getattr__(self, n):
+            return lambda *a, **k: 0
+
+    import PySide6.QtWidgets as qw
+    monkeypatch.setattr(qw, "QApplication", FakeApp)
+    monkeypatch.setattr("phosphor_burn.ui.window.MainWindow", FakeWin)
+    appmod.run(["--test-mode", "--look", "crt"])
+    assert got["look"] == "crt" and got["test"] and got["test"] != "--look"
+    appmod.run(["--test-mode", "/tmp/x"])
+    assert got["test"] == "/tmp/x"

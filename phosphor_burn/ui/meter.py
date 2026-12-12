@@ -32,7 +32,7 @@ class CapacityMeter(QWidget):
         self.used = 0
         self.capacity = 0
         self.setMinimumHeight(54)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_look(self, look: str) -> None:
         self.look = look
@@ -57,7 +57,7 @@ class CapacityMeter(QWidget):
     def paintEvent(self, _event) -> None:
         t = tokens(self.look)
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         bar = QRectF(0.5, 24.5, w - 1, h - 26)
         p.setPen(QPen(QColor(t["PANEL_EDGE"]), 1))
@@ -67,7 +67,7 @@ class CapacityMeter(QWidget):
         color = QColor({"green": t["GREEN"], "amber": t["AMBER"]}.get(lv, t["RED"]))
         fill = min(self.fraction, 1.0)
         if fill > 0:
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(color)
             inner = bar.adjusted(2, 2, -2, -2)
             p.drawRoundedRect(QRectF(inner.x(), inner.y(), max(inner.width() * fill, 6), inner.height()), 4, 4)
@@ -79,4 +79,4 @@ class CapacityMeter(QWidget):
         f.setPointSizeF(max(f.pointSizeF(), 9))
         p.setFont(f)
         p.setPen(QColor(t["RED"] if lv == "over" else t["LABEL"]))
-        p.drawText(QRectF(0, 0, w, 22), Qt.AlignLeft | Qt.AlignVCenter, self.text())
+        p.drawText(QRectF(0, 0, w, 22), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())

@@ -12,11 +12,30 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
+from collections.abc import Iterator
 
 from .media import BLOCK
 
 MANIFEST_NAME = "SHA256SUMS"
+
+# Names that usually hold secrets. A disc is permanent and unencrypted, so these are pointed out
+# before a burn (D22). It is a warning, not a block: the person decides.
+_SECRET_FILES = {".env", ".netrc", ".git-credentials", ".pgpass", ".pypirc", ".npmrc",
+                 "credentials", "credentials.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+                 "secrets.json", "secrets.yaml", "secrets.yml", "token.json"}
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk",
+                    ".ovpn", ".gpg")
+_SECRET_DIRS = {".ssh", ".gnupg", ".aws", ".password-store", ".docker", "keys", "secrets"}
+_NOT_SECRET = (".example", ".sample", ".template", ".dist")
+
+
+def looks_secret(name: str, is_dir: bool) -> bool:
+    n = name.lower()
+    if is_dir:
+        return n in _SECRET_DIRS
+    if n.endswith(_NOT_SECRET) or n.endswith(".pub"):
+        return False
+    return n in _SECRET_FILES or n.startswith(".env.") or n.endswith(_SECRET_SUFFIXES)
 LABEL_RE = re.compile(r"^[A-Za-z0-9_-]{1,30}$")
 
 
@@ -36,12 +55,14 @@ class Scan:
     dirs: int = 0
     bytes: int = 0
     skipped: list[str] = field(default_factory=list)
+    secrets: list[str] = field(default_factory=list)  # paths on the disc that look secret
 
-    def __iadd__(self, other: "Scan") -> "Scan":
+    def __iadd__(self, other: Scan) -> Scan:
         self.files += other.files
         self.dirs += other.dirs
         self.bytes += other.bytes
         self.skipped += other.skipped
+        self.secrets += other.secrets
         return self
 
 
@@ -65,9 +86,16 @@ def _bad_name(name: str) -> str | None:
     return None
 
 
-def walk_path(src: Path, name: str, skipped: list[str] | None = None) -> Iterator[Item]:
-    """Yield dirs and files under src as they will appear on the disc, sorted."""
+def walk_path(src: Path, name: str, skipped: list[str] | None = None,
+              top: bool = False) -> Iterator[Item]:
+    """Yield dirs and files under src as they will appear on the disc, sorted.
+
+    Links inside a folder are left out (they can loop, or point anywhere). A link the person
+    chose themselves (top=True) is followed, under the link's own name.
+    """
     skipped = skipped if skipped is not None else []
+    if top and src.is_symlink():
+        src = src.resolve()
     if src.is_symlink():
         skipped.append(f"symlink: {src}")
         return
@@ -97,7 +125,9 @@ def walk_path(src: Path, name: str, skipped: list[str] | None = None) -> Iterato
 def scan_path(src: Path | str, name: str | None = None) -> Scan:
     src = Path(src)
     sc = Scan()
-    for it in walk_path(src, name or src.name, sc.skipped):
+    for it in walk_path(src, name or src.name, sc.skipped, top=True):
+        if looks_secret(it.rel.rpartition("/")[2], it.kind == "dir"):
+            sc.secrets.append(it.rel)
         if it.kind == "dir":
             sc.dirs += 1
         else:
@@ -128,8 +158,8 @@ class DiscProject:
 
     def add(self, path: Path | str, name: str | None = None) -> Entry:
         p = Path(path).expanduser().absolute()
-        if not p.exists() and not p.is_symlink():
-            raise ProjectError(f"{p} does not exist")
+        if not p.exists():
+            raise ProjectError(f"{p} does not exist" + (" (a broken link)" if p.is_symlink() else ""))
         nm = name or p.name
         why = _bad_name(nm)
         if why:
@@ -150,7 +180,7 @@ class DiscProject:
 
     def items(self, skipped: list[str] | None = None) -> Iterator[Item]:
         for e in self.entries:
-            yield from walk_path(e.src, e.name, skipped)
+            yield from walk_path(e.src, e.name, skipped, top=True)
 
     def scan(self) -> Scan:
         sc = Scan()

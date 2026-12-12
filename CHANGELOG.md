@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.1.2 (2026-12-12)
+
+A full audit (D22, D23). Every fix below has a test; there are now 106.
+
+Safety and integrity:
+- The command line can no longer write to anything but an optical drive (`/dev/srN`) or, for
+  tests, an ordinary file. `--device stdio:/dev/sda` used to be accepted.
+- The disc is read again just before writing, so a disc swapped after it was checked is never
+  written to.
+- A job finishing (mounting a drive, a failed scan) can no longer unlock the window during a
+  burn, and the disc's contents, label and drive are locked while anything runs.
+- Closing the window during a burn is refused.
+- Files are checked again as they go into the image: one that changed or shrank after being
+  measured stops the build before anything is burned, and no half-built image is left behind.
+
+Easier:
+- Likely secrets (`.env`, private keys, `.ssh`, password databases, folders named `keys`) are
+  listed in the confirm dialog and by `phosphor-burn plan`.
+- A link you add yourself (for example to a folder on another drive) is followed instead of
+  silently left out.
+
+Licensing and the AppImage:
+- The AppImage now carries the licence and notice of everything inside it, generated from each
+  project's own records, and a real written offer for the LGPL source. See THIRD-PARTY.md.
+- Everything in it is pinned by version and SHA-256, and what the app never loads is removed:
+  75 MB instead of 97 MB.
+- Source installs need `PySide6-Essentials` only, not all of PySide6.
+
+Smaller: PySide6's deprecated short enum names replaced; verify's mount tools time out and name
+the missing package; `--test-mode --look` fixed; tests now run on GitHub for every push.
+
 - Docs: the second real burn was a full dual-layer disc (about 46 GB) at 4x, so it crossed the
   layer switch where the first burn failed, and it read back perfectly. D18 now says this points
   to full speed as the cause, and that it is one disc each way, not proof.

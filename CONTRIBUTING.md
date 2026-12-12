@@ -23,6 +23,13 @@ LGPL-2.1 or 3.0, GPL-3.0). `tests/test_licences.py` checks every installed depen
 new one to [THIRD-PARTY.md](THIRD-PARTY.md) and [docs/LICENSING.md](docs/LICENSING.md), with
 where you read its licence. GPL-2.0-only code is refused: it can't join a GPL-3.0 program.
 
+### The AppImage's pins
+
+What goes into the AppImage is pinned in `packaging/appimage-requirements.txt` (with hashes) and
+at the top of `scripts/build-appimage.sh` (Python and Qt). To update one: change the version and
+its SHA-256 together, keep `QT_VERSION` equal to the PySide6 version, build, and read the notices
+the build writes in `usr/share/doc/phosphor-burn/licenses/` before tagging (decision D23).
+
 ## AI-assisted work
 
 This project is written with an AI programming assistant, and says so. If you use one,

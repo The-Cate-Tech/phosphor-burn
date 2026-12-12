@@ -90,3 +90,25 @@ def test_write_once_detection():
     assert not Media("/dev/sr0").write_once
     assert not Media("stdio:/x", "d", "stdio file, overwriteable", "blank", 10).write_once
     assert "write-once" in bdr.describe() and "write-once" not in bdre.describe()
+
+
+@pytest.mark.parametrize("dev", ["/dev/sda", "/dev/nvme0n1", "/dev/../etc/passwd", "sr0",
+                                 "stdio:/dev/sda", "stdio:relative.img", "/dev/sr0x"])
+def test_only_optical_drives_and_plain_files_are_targets(dev):
+    with pytest.raises(BurnError):
+        burn_command("x.img", dev)
+
+
+def test_stdio_refuses_a_link_or_folder(tmp_path):
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "link").symlink_to("/dev/null")
+    for t in ("dir", "link"):
+        with pytest.raises(BurnError):
+            burn_command("x.img", f"stdio:{tmp_path / t}")
+    burn_command("x.img", f"stdio:{tmp_path / 'new.img'}")  # a new file is fine
+
+
+def test_a_link_to_an_optical_drive_is_accepted(tmp_path, monkeypatch):
+    import os.path
+    monkeypatch.setattr(os.path, "realpath", lambda p: "/dev/sr0" if p == "/dev/cdrom" else p)
+    assert "dev=/dev/cdrom" in burn_command("x.img", "/dev/cdrom")

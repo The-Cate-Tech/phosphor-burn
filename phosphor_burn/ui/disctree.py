@@ -35,7 +35,7 @@ class FileTree(QTreeView):
         drag.setMimeData(mime)
         drag.setPixmap(self.drag_badge(len(rows), rows[0].data()))
         drag.setHotSpot(QPoint(12, 12))
-        drag.exec(Qt.CopyAction, Qt.CopyAction)
+        drag.exec(Qt.DropAction.CopyAction, Qt.DropAction.CopyAction)
 
     def drag_badge(self, count: int, first: str) -> QPixmap:
         t = tokens(self.look)
@@ -44,16 +44,16 @@ class FileTree(QTreeView):
         fm = self.fontMetrics()
         w, h = fm.horizontalAdvance(text) + 28, fm.height() + 14
         pm = QPixmap(w, h)
-        pm.fill(Qt.transparent)
+        pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setBrush(QColor(t["ACCENT"]))
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setOpacity(0.92)
         p.drawRoundedRect(0, 0, w, h, 8, 8)
         p.setOpacity(1)
         p.setPen(QColor(t["PANEL_BG"]))
-        p.drawText(pm.rect(), Qt.AlignCenter, text)
+        p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, text)
         p.end()
         return pm
 
@@ -67,8 +67,8 @@ class DiscTree(QTreeWidget):
         self.look = "modern"
         self.setHeaderLabels(["On the disc", "Size", "Files"])
         self.setAcceptDrops(True)
-        self.setDragDropMode(QAbstractItemView.DropOnly)
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setRootIsDecorated(False)
         self.setAlternatingRowColors(True)
         self.setColumnWidth(0, 300)
@@ -115,10 +115,10 @@ class DiscTree(QTreeWidget):
             p.setPen(QColor(t["ACCENT"] if self.dropping else t["DIM"]))
             msg = "Drop here to add to the disc" if self.dropping else \
                 "Drag files and folders here\nor right-click a file and choose Add to disc"
-            p.drawText(self.viewport().rect(), Qt.AlignCenter, msg)
+            p.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter, msg)
 
     def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.removeRequested.emit()
         else:
             super().keyPressEvent(event)

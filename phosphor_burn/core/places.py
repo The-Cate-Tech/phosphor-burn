@@ -13,7 +13,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from .util import fmt_bytes, install_hint
 
@@ -126,7 +126,7 @@ def mount_device(device: str, known: list[Place], runner: Runner = _run) -> str:
         raise PlacesError(f"{device} is not a drive Phosphor Burn listed")
     rc, text = runner(["udisksctl", "mount", "-b", device, "--no-user-interaction"])
     m = MOUNTED_RE.search(text) or ALREADY_RE.search(text)
-    if m:
+    if m and m.lastindex:
         return m.group(m.lastindex).strip().strip("`'\"")
     if rc == 127:
         raise PlacesError("udisksctl is not installed (" + install_hint("udisks2") + ")")

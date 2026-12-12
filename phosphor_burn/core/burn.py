@@ -18,7 +18,7 @@ from pathlib import Path
 from .media import Media
 from .util import MIB, ProgressFn, no_progress, install_hint
 
-DEVICE_RE = re.compile(r"^(/dev/[A-Za-z0-9_./-]+|stdio:/[^\x00\n]+)$")
+DRIVE_RE = re.compile(r"^/dev/sr[0-9]+$")
 SPEED_RE = re.compile(r"^(?:0|[1-9][0-9]?[bB])$")
 SPEEDS = ("auto", "2b", "4b", "6b", "8b")
 UPDATE_RE = re.compile(r"UPDATE\s*:\s*(\d+) of\s+(\d+) MB written")
@@ -44,12 +44,32 @@ def check_fits(image: Path | str, media: Media) -> None:
             f"{media.capacity_bytes / 1024 ** 3:.2f} GiB. Remove some files.")
 
 
+def check_target(device: str) -> None:
+    """Refuse anything that is not an optical drive or, for test mode, an ordinary file.
+
+    A drive must be /dev/srN, or a link to one such as /dev/cdrom. "stdio:PATH" writes the disc
+    image into a file instead; PATH may not be under /dev, and may not be an existing device,
+    folder or link, so `stdio:/dev/sda` can never overwrite a hard disk.
+    """
+    if device.startswith("stdio:"):
+        path = device[len("stdio:"):]
+        if not path.startswith("/") or "\x00" in path or "\n" in path:
+            raise BurnError(f"{device!r}: a test target must be stdio: and a full file path")
+        real = os.path.realpath(path)
+        if real == "/dev" or real.startswith("/dev/") or path.startswith("/dev/"):
+            raise BurnError(f"{device!r}: a test target cannot be a device")
+        if os.path.lexists(path) and (os.path.islink(path) or not os.path.isfile(path)):
+            raise BurnError(f"{device!r}: a test target must be a new or ordinary file")
+        return
+    if not device.startswith("/dev/") or not DRIVE_RE.match(os.path.realpath(device)):
+        raise BurnError(f"{device!r} is not an optical drive (expected /dev/sr0 or similar)")
+
+
 def burn_command(image: Path | str, device: str, eject: bool = True,
                  speed: str | None = None) -> list[str]:
     """speed is "4b" (4x Blu-ray), or None / "auto" to let the drive decide. The drive may
     treat it only as a hint."""
-    if not DEVICE_RE.match(device):
-        raise BurnError(f"{device!r} is not a drive path")
+    check_target(device)
     cmd = ["xorriso", "-as", "cdrecord", "-v", f"dev={device}"]
     if speed and speed != "auto":
         if not SPEED_RE.match(speed):
@@ -88,12 +108,17 @@ def burn_image(image: Path | str, device: str, *, confirmed: bool, eject: bool =
     except FileNotFoundError as exc:
         raise BurnError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
     tail: deque[str] = deque(maxlen=12)
-    for line in _lines(proc.stdout):
-        tail.append(line)
-        m = UPDATE_RE.search(line)
-        if m:
-            progress("burn", int(m.group(1)) * MIB, int(m.group(2)) * MIB)
-    rc = proc.wait()
+    try:
+        for line in _lines(proc.stdout):
+            tail.append(line)
+            m = UPDATE_RE.search(line)
+            if m:
+                progress("burn", int(m.group(1)) * MIB, int(m.group(2)) * MIB)
+    finally:
+        # Never leave xorriso running unwatched: wait for it even if progress reporting failed.
+        rc = proc.wait()
+        if proc.stdout:
+            proc.stdout.close()
     failed = any("FAILURE" in ln for ln in tail)
     if rc != 0 or failed:
         raise BurnError("xorriso reported a failure: " + " | ".join(tail))

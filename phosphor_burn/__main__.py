@@ -9,7 +9,7 @@ import sys
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0].startswith("--look") or argv[0] == "--test-mode":
+    if not argv or argv[0] in ("--look", "--test-mode"):
         from .ui.app import run
         return run(argv)
     from .cli import main as cli_main

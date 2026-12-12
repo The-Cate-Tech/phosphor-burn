@@ -9,9 +9,9 @@ pycdlib streams file data on write, so a 40 GB payload does not sit in memory.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,12 +38,19 @@ class ImageInfo:
 
 class _LazyFile:
     """Opens the real file only while it is being read, so thousands of files never
-    exhaust the process's open-file limit."""
+    exhaust the process's open-file limit.
+
+    It also proves the image holds what the checksum list says (D22): it hashes the bytes as
+    pycdlib copies them into the image, and fails if the file is shorter than when it was
+    measured. build_image then compares each hash with the list before the image is used.
+    """
 
     mode = "rb"  # pycdlib checks this to confirm the object is binary
 
     def __init__(self, path: Path, size: int) -> None:
         self.path, self.size, self._pos, self._fh = path, size, 0, None
+        self._h = hashlib.sha256()
+        self._hashed = 0  # bytes hashed in order from the start; -1 once reads go out of order
 
     def _open(self):
         if self._fh is None:
@@ -58,6 +65,8 @@ class _LazyFile:
             self._pos += off
         else:
             self._pos = self.size + off
+        if self._pos == 0:
+            self._h, self._hashed = hashlib.sha256(), 0  # a fresh pass from the start
         if self._fh is not None:
             self._fh.seek(self._pos)
         return self._pos
@@ -66,7 +75,18 @@ class _LazyFile:
         return self._pos
 
     def read(self, n: int = -1) -> bytes:
-        data = self._open().read(n)
+        want = self.size - self._pos if n is None or n < 0 else min(n, self.size - self._pos)
+        if want <= 0:
+            return b""
+        data = self._open().read(want)
+        if len(data) < want:
+            raise ImageError(f"{self.path} got shorter while the disc image was being made. "
+                             "Wait until nothing is writing to it, then try again.")
+        if self._hashed == self._pos:
+            self._h.update(data)
+            self._hashed += len(data)
+        else:
+            self._hashed = -1
         self._pos += len(data)
         if self._pos >= self.size and self._fh is not None:
             self._fh.close()
@@ -77,6 +97,10 @@ class _LazyFile:
         if self._fh is not None:
             self._fh.close()
             self._fh = None
+
+    def digest(self) -> str | None:
+        """The SHA-256 of what went into the image, or None if it was not read once in order."""
+        return self._h.hexdigest() if self._hashed == self.size else None
 
 
 def hash_project(project: DiscProject, progress: ProgressFn = no_progress) -> dict[str, str]:
@@ -131,7 +155,8 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
 
     dir_iso: dict[str, str] = {}
     n_dirs = n_files = 0
-    lazy: list[_LazyFile] = []
+    lazy: list[tuple[str, _LazyFile]] = []
+    ok = False
     try:
         for it in items:
             parent, _, base = it.rel.rpartition("/")
@@ -143,10 +168,14 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
                 iso.add_directory(iso_dir, rr_name=base, udf_path="/" + it.rel)
             else:
                 n_files += 1
+                if it.rel not in hashes:
+                    raise ImageError(f"{it.src} appeared after the checksums were taken. "
+                                     "Try again once nothing is changing that folder.")
                 lf = _LazyFile(it.src, it.size)
-                lazy.append(lf)
-                iso.add_fp(lf, it.size, f"{parent_iso}/F{n_files:07d}.DAT;1", rr_name=base,
-                           udf_path="/" + it.rel)
+                lazy.append((it.rel, lf))
+                # _LazyFile is file-like rather than a real BinaryIO, which pycdlib accepts.
+                iso.add_fp(lf, it.size, f"{parent_iso}/F{n_files:07d}.DAT;1",  # type: ignore[arg-type]
+                           rr_name=base, udf_path="/" + it.rel)
         iso.add_fp(io.BytesIO(manifest), len(manifest), "/SHA256SU.TXT;1", rr_name=MANIFEST_NAME,
                    udf_path="/" + MANIFEST_NAME)
 
@@ -154,17 +183,37 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
             progress("image", done, total)
 
         iso.write(str(out_path), progress_cb=cb)
+        # What went into the image must be exactly what the checksum list says (D22).
+        if len(lazy) != len(hashes):
+            raise ImageError("some files disappeared after the checksums were taken. Try again "
+                             "once nothing is changing those folders.")
+        for rel, lf in lazy:
+            got = lf.digest()
+            if got is not None and got != hashes[rel]:
+                raise ImageError(f"{lf.path} changed while the disc image was being made. Wait "
+                                 "until nothing is writing to it, then try again.")
+        ok = True
     except pycdlib.pycdlibexception.PyCdlibException as exc:
         raise ImageError(f"could not build the image: {exc}") from exc
+    except OSError as exc:
+        raise ImageError(f"could not build the image: {exc.strerror or exc}") from exc
     finally:
-        for lf in lazy:
+        for _rel, lf in lazy:
             lf.close()
-        try:
+        with contextlib.suppress(Exception):
             iso.close()
-        except Exception:
-            pass
-    return ImageInfo(out_path, os.path.getsize(out_path), n_files, n_dirs)
+        if not ok:
+            with contextlib.suppress(OSError):
+                out_path.unlink()  # never leave a half-built image that looks usable
+    return ImageInfo(out_path, out_path.stat().st_size, n_files, n_dirs)
 
 
-__all__ = ["build_image", "hash_project", "manifest_text", "check_space", "estimate_image_bytes",
-           "ImageError", "ImageInfo"]
+__all__ = [
+    "ImageError",
+    "ImageInfo",
+    "build_image",
+    "check_space",
+    "estimate_image_bytes",
+    "hash_project",
+    "manifest_text",
+]

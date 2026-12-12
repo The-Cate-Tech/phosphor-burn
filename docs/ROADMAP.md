@@ -36,8 +36,8 @@ DECISIONS.md.
 - **Chat with a local model:** talk to the app through Phosphor's engine and tools. The
   model can look up the drive, check whether a folder fits, stage files and propose a
   burn. It can never start one. See D4.
-- **Other distributions:** Debian 13 and Arch install and pass the tests in containers (0.1.0).
-  Still to do: a real burn on each.
+- **Other distributions:** Debian 13 and Arch install and pass the tests in containers, and
+  the AppImage opens on X11 on both (0.1.2). Still to do: a real burn on each.
 - **CD and DVD** support in the same window.
 
 ## Ideas, not yet decided

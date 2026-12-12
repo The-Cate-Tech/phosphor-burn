@@ -23,7 +23,7 @@ classifiers = [
     "Topic :: System :: Archiving :: Backup",
 ]
 dependencies = [
-    "PySide6>=6.7",
+    "PySide6-Essentials>=6.7",  # Qt Core, Gui and Widgets: all the app uses (not PySide6-Addons)
     "pycdlib>=1.14",
 ]
 

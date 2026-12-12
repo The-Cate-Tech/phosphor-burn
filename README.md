@@ -10,7 +10,7 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.1).** A full dual-layer M-DISC (about 46 GB, three GGUF model files) burned
+**Status: early (0.1.2).** A full dual-layer M-DISC (about 46 GB, three GGUF model files) burned
 at 4x reads back perfectly: it passed both the app's own Verify and an independent `sha256sum -c`.
 The first burn, of the same size at the drive's full speed, did not: one file of eight could not be
 read just after the disc's second layer begins. That points to full speed as the cause, which is
@@ -34,6 +34,13 @@ and Arch; only Rocky has burned a real disc. Windows readability is untested.
 - **Knows what is in the drive.** Shows the media type, says plainly when a disc is write-once
   (BD-R, M-DISC), and asks you to tick that you understand, in the confirm dialog, before it will
   burn one. Burn speed is a setting, 4x by default.
+- **Guards the write.** Before writing it reads the disc again, so a disc swapped since it was
+  checked is never touched. Every file is checked again as it goes into the disc image, so a
+  file that changed while you were working stops the build instead of reaching the disc. The
+  window stays locked, and can't be closed, while a burn runs.
+- **Warns about secrets.** A disc is permanent and anyone can read it. Files that look like
+  secrets (`.env`, private keys, `.ssh`, password databases, a folder named `keys`) are listed
+  in the confirm dialog, so you can take them off first.
 - **Always says what's next.** A bar above the meter tells you the next step or what is in the
   way (no disc, a disc that already has data, too much to fit), with a button that fixes it where
   it can (Check disc now, Eject disc). It notices a disc going in by itself.
@@ -49,7 +56,9 @@ drive the app are on the [roadmap](docs/ROADMAP.md).
 
 ### The AppImage (easiest)
 
-One file with its own Python and Qt. Nothing else is installed. It needs xorriso from your distro.
+One file with its own Python and Qt. Nothing else is installed. It needs a 64-bit Intel or AMD
+Linux with glibc 2.34 or newer (Rocky/RHEL 9+, Fedora 35+, Debian 12+, Ubuntu 22.04+, current
+Arch), and xorriso from your distro.
 
 Rocky Linux, RHEL, Fedora:
 
@@ -76,7 +85,8 @@ mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The
 ```
 
 Each [release](https://github.com/The-Cate-Tech/phosphor-burn/releases) also lists a `SHA256SUMS`
-file to check the download against, and the source of everything inside the AppImage.
+file to check the download against, and the source of everything inside the AppImage. The
+licences of everything inside are listed in [THIRD-PARTY.md](THIRD-PARTY.md#inside-the-appimage).
 
 **Updating:** the AppImage carries update information. AppImageUpdate, and other tools that read
 it, replace it with the newest release and download only the parts that changed. Or download the
@@ -186,9 +196,11 @@ script or, later, a local model can plan but not write a disc
 
 ## What is tested
 
-- 68 automated tests: parsing the drive's output, dependency licences, image building (including a file over 4 GiB
-  and 600 files with a small open-file limit), burning to a file, verifying, the command line,
-  and the window.
+- 106 automated tests: parsing the drive's output, dependency licences and the AppImage's pins
+  and notices, image building (including a file over 4 GiB, 600 files with a small open-file
+  limit, and files that change or shrink while the image is built), what a burn may write to,
+  burning to a file, verifying, the command line, and the window (including that a burn can't
+  be unlocked, edited or closed half-way). They run on GitHub for every push.
 - **Real disc, first burn:** Rocky Linux 10.3, kernel 6.12, ASUS BW-16D1X-U (firmware A105),
   Verbatim M-DISC BD-R DL 50 GB, burned at the drive's default (maximum) speed. The disc mounts as
   UDF and 7 of 8 files (about 30 GiB) matched their checksums. One 7 GiB file, which straddles the
@@ -200,11 +212,14 @@ script or, later, a local model can plan but not write a disc
   the data crosses the layer switch where the first burn failed. Verify passed, and
   `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every file OK (reported
   by the author).
-- **Debian 13 and Arch Linux:** in clean containers, the install script, `--version` and all 68
-  tests pass, including burning an image to a file with the distro's own xorriso and verifying it.
-  No real drive or disc was used on either.
-- **Not tested:** more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
-  BD-RE, a real drive on Debian or Arch, cancelling a burn.
+- **Debian 13 and Arch Linux:** in clean containers, the install script and all 106 tests pass,
+  including burning an image to a file with the distro's own xorriso and verifying it. The
+  0.1.2 AppImage opens its window on a real X11 display (Xvfb) on both, on Debian without the
+  system's libxcb-cursor. No real drive or disc was used on either.
+- **Not tested:** 0.1.2's changes to the burn steps on a real disc (the second read of the disc
+  before writing, and the in-build file check), more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
+  BD-RE, a real drive on Debian or Arch, a Wayland-only session. There is no way to cancel a
+  burn once it starts.
 
 Run the tests from a clone with `pip install -e ".[dev]"` and then `python -m pytest -q`. The
 burn tests need xorriso; on a machine with no display, set `QT_QPA_PLATFORM=offscreen` for the
