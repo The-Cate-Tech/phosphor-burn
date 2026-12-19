@@ -392,3 +392,29 @@ Decided:
 
 It needs glibc 2.34 or newer (the PySide6 wheels are built for that): Rocky/RHEL 9+,
 Fedora 35+, Debian 12+, Ubuntu 22.04+, current Arch.
+
+
+## D24. The icon, everywhere the AppImage shows up
+
+Status: done. Recorded 2026-12-17.
+
+Problem: the AppImage carried its icon only as one 256 px PNG at its top level. AppImage
+managers found that. But most people double-click a download, and an AppImage run that way has
+no menu entry. GNOME and KDE on Wayland choose a window's dock icon from the menu entry whose
+name matches the app (`phosphor-burn`), so the dock showed a generic icon instead of ours.
+
+Decided:
+
+- The AppImage carries the full freedesktop icon set (`usr/share/icons/hicolor`: scalable SVG and
+  PNGs from 16 to 512 px) and its menu entry (`usr/share/applications`). The 48 and 256 px PNGs
+  are the hand-made ones; the rest are drawn from the SVG at build time by the AppImage's own Qt,
+  so every size is the same design.
+- An **Add to app grid** button, shown only when running from an AppImage that has no working
+  entry. It writes the menu entry and icons to `~/.local/share` for that user. It is never done
+  without the click: writing to someone's menu unasked is not ours to do. If the AppImage is
+  moved, the button comes back so the entry can point at the new place.
+- An entry that points at some other working copy (a source install) is never replaced, and
+  `--remove-from-app-grid` removes only an entry the AppImage itself wrote (it marks its own).
+- The `Exec=` line is quoted the way the Desktop Entry spec says (double quotes, with `"` `` ` ``
+  `$` `\` escaped and `%` doubled), so a download path with spaces or odd characters still
+  launches. Checked with `desktop-file-validate`.

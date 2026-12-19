@@ -396,3 +396,20 @@ def test_test_mode_folder_argument_is_optional(monkeypatch):
     assert got["look"] == "crt" and got["test"] and got["test"] != "--look"
     appmod.run(["--test-mode", "/tmp/x"])
     assert got["test"] == "/tmp/x"
+
+
+def test_app_grid_button_only_for_an_unlisted_appimage(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    w = MainWindow()
+    w._poll.stop()
+    assert not w.btn_grid.isVisibleTo(w)
+    img = tmp_path / "pb.AppImage"
+    img.write_bytes(b"x")
+    monkeypatch.setenv("APPIMAGE", str(img))
+    w = MainWindow()
+    w._poll.stop()
+    assert w.btn_grid.isVisibleTo(w)
+    w.btn_grid.click()
+    assert not w.btn_grid.isVisibleTo(w) and "app grid" in w.status.text()
+    assert (tmp_path / "share/applications/phosphor-burn.desktop").exists()

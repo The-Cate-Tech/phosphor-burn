@@ -194,6 +194,39 @@ grep -q '^X-AppImage-Version=' "$APPDIR/phosphor-burn.desktop" \
     || echo "X-AppImage-Version=$VERSION" >> "$APPDIR/phosphor-burn.desktop"
 cp "$SRC/data/phosphor-burn-256.png" "$APPDIR/phosphor-burn.png"
 ln -s phosphor-burn.png "$APPDIR/.DirIcon"
+# The full icon set and menu entry inside the AppImage, where AppImage managers (Gear Lever,
+# AppImageLauncher) look for them. The in-between sizes are drawn from the SVG by the AppImage's
+# own Qt, so every size is the same design (D24).
+HI="$APPDIR/usr/share/icons/hicolor"
+mkdir -p "$HI/scalable/apps" "$APPDIR/usr/share/applications"
+cp "$SRC/data/phosphor-burn.svg" "$HI/scalable/apps/phosphor-burn.svg"
+cp "$APPDIR/phosphor-burn.desktop" "$APPDIR/usr/share/applications/phosphor-burn.desktop"
+QT_QPA_PLATFORM=offscreen "$APPDIR/usr/python/bin/python3" -I - "$SRC/data" "$HI" <<'PYEOF' 2>&1 | grep -v "^QStandardPaths"
+import shutil, sys
+from pathlib import Path
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
+from PySide6.QtGui import QIcon
+app = QGuiApplication(sys.argv[:1])
+data, hi = Path(sys.argv[1]), Path(sys.argv[2])
+icon = QIcon(str(data / "phosphor-burn.svg"))
+assert not icon.isNull(), "the SVG icon could not be read"
+for n in (16, 22, 24, 32, 48, 64, 128, 256, 512):
+    out = hi / f"{n}x{n}" / "apps" / "phosphor-burn.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if n in (48, 256) and (data / f"phosphor-burn-{n}.png").is_file():
+        shutil.copyfile(data / f"phosphor-burn-{n}.png", out)  # the hand-made sizes
+        continue
+    img = QImage(n, n, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    icon.paint(p, 0, 0, n, n)
+    p.end()
+    assert img.save(str(out)), out
+print("icons: " + " ".join(sorted(d.name for d in hi.iterdir())))
+PYEOF
 
 say "Does the trimmed copy still start?"
 "$APPDIR/AppRun" --version

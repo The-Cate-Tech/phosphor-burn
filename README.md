@@ -10,7 +10,7 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.2).** Two full dual-layer M-DISCs (about 46 GB each) read back perfectly:
+**Status: early (0.1.3).** Two full dual-layer M-DISCs (about 46 GB each) read back perfectly:
 one burned at 4x with 0.0.5, one at 6x with 0.1.2. The first burn, of the same size at the
 drive's full speed, did not: one file of eight could not be read just after the disc's second
 layer begins. That points to full speed as the cause, which is why 4x is the default, but it is
@@ -87,6 +87,12 @@ mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The
 Each [release](https://github.com/The-Cate-Tech/phosphor-burn/releases) also lists a `SHA256SUMS`
 file to check the download against, and the source of everything inside the AppImage. The
 licences of everything inside are listed in [THIRD-PARTY.md](THIRD-PARTY.md#inside-the-appimage).
+
+**Icon and app grid:** run straight from a download, the AppImage shows an **Add to app grid**
+button at the top. One click puts Phosphor Burn in your app grid and menu with its icon, so the
+dock shows it too. It writes only to your own `~/.local/share`, and
+`./Phosphor-Burn-x86_64.AppImage --remove-from-app-grid` takes it out again. AppImage managers
+such as Gear Lever do the same job and find the icon on their own.
 
 **Updating:** the AppImage carries update information. AppImageUpdate, and other tools that read
 it, replace it with the newest release and download only the parts that changed. Or download the

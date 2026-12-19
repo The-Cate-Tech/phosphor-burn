@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileSys
                                QVBoxLayout, QWidget)
 
 from ..core.burn import SPEEDS
+from .. import desktop
 from ..core import (PRESETS, DiscProject, Media, MediaError, Place, ProjectError, Scan, build_image,
                     burn_image, check_fits, check_space, detect, eject_disc, estimate_image_bytes,
                     hash_project, list_places, mount_device, scan_path, verify_device,
@@ -88,6 +89,14 @@ class MainWindow(QMainWindow):
         title = QLabel("Phosphor Burn")
         title.setObjectName("h")
         top.addWidget(title)
+        # Only when run from an AppImage that has no menu entry yet: without one, GNOME and KDE
+        # on Wayland show a generic icon in the dock (D24).
+        self.btn_grid = QPushButton("Add to app grid")
+        self.btn_grid.setToolTip("Adds Phosphor Burn to your app grid and menu, with its icon, "
+                                 "for your account only. Nothing else is changed.")
+        self.btn_grid.clicked.connect(self.add_to_app_grid)
+        self.btn_grid.setVisible(desktop.needs_entry())
+        top.addWidget(self.btn_grid)
         top.addSpacing(16)
         self.device = QLineEdit("/dev/sr0")
         self.device.setFixedWidth(120)
@@ -746,6 +755,16 @@ class MainWindow(QMainWindow):
 
         w = self._run(job, done, self._show_progress, hold=True)
         w.finished.connect(lambda: setattr(self, "_burning", False))
+
+    def add_to_app_grid(self) -> None:
+        try:
+            entry = desktop.install()
+        except OSError as exc:
+            self.status.setText(f"Could not add it to the app grid: {exc}")
+            return
+        self.btn_grid.setVisible(False)
+        self.status.setText(f"Added to your app grid ({entry}). If you move the AppImage, "
+                            "start it once from its new place and add it again.")
 
     def closeEvent(self, event) -> None:
         """Closing mid-burn would leave xorriso writing with nobody watching, so it is refused."""

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.1.3 (2026-12-17)
+
+- **Add to app grid.** Run straight from a download, an AppImage has no menu entry, so GNOME and
+  KDE on Wayland showed a generic icon in the dock. A button now appears in that case only; one
+  click adds Phosphor Burn to the app grid and menu with its own icon, for your account only.
+  `--add-to-app-grid` and `--remove-from-app-grid` do the same from a terminal. An entry made by
+  a source install is never replaced or removed (D24).
+- The AppImage now carries the full icon set (scalable SVG and PNGs from 16 to 512 px, every size
+  drawn from the same SVG) and its menu entry, where AppImage managers such as Gear Lever and
+  AppImageLauncher look for them. Before, it had one 256 px PNG.
+
 - Docs: a full dual-layer M-DISC (about 46 GB) burned at 6x with 0.1.2 passed Verify. With the
   4x disc, both speeds have now written a whole disc that reads back perfectly; only full speed
   has failed (D18). 4x stays the default.
