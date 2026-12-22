@@ -244,4 +244,5 @@ Phosphor Burn is written with an AI programming assistant (Claude) and says so. 
 are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md), and sign your commits (`git commit -s`).
 
 Decisions are written down in [docs/DECISIONS.md](docs/DECISIONS.md), the plan is in
-[docs/ROADMAP.md](docs/ROADMAP.md), and changes in [CHANGELOG.md](CHANGELOG.md).
+[docs/ROADMAP.md](docs/ROADMAP.md), every test and the real-disc log in
+[docs/TESTING.md](docs/TESTING.md), and changes in [CHANGELOG.md](CHANGELOG.md).
