@@ -9,6 +9,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 venv="$share/phosphor-burn/venv"
 bin="$HOME/.local/bin"
+id="io.github.the_cate_tech.PhosphorBurn"
 
 # The install command for this system's package manager (Rocky/Fedora, Debian/Ubuntu, Arch).
 need() {
@@ -36,10 +37,12 @@ ln -sf "$venv/bin/phosphor-burn" "$bin/phosphor-burn"
 
 mkdir -p "$share/icons/hicolor/scalable/apps" "$share/icons/hicolor/256x256/apps" \
          "$share/icons/hicolor/48x48/apps" "$share/applications"
-cp "$here/data/phosphor-burn.svg" "$share/icons/hicolor/scalable/apps/phosphor-burn.svg"
-cp "$here/data/phosphor-burn-256.png" "$share/icons/hicolor/256x256/apps/phosphor-burn.png"
-cp "$here/data/phosphor-burn-48.png" "$share/icons/hicolor/48x48/apps/phosphor-burn.png"
-sed "s|^Exec=.*|Exec=$bin/phosphor-burn|" "$here/data/phosphor-burn.desktop" > "$share/applications/phosphor-burn.desktop"
+cp "$here/data/phosphor-burn.svg" "$share/icons/hicolor/scalable/apps/$id.svg"
+cp "$here/data/phosphor-burn-256.png" "$share/icons/hicolor/256x256/apps/$id.png"
+cp "$here/data/phosphor-burn-48.png" "$share/icons/hicolor/48x48/apps/$id.png"
+sed "s|^Exec=.*|Exec=\"$bin/phosphor-burn\" %F|" "$here/data/$id.desktop" > "$share/applications/$id.desktop"
+# 0.1.x used other names; without this there would be two entries.
+rm -f "$share/applications/phosphor-burn.desktop" "$share"/icons/hicolor/*/apps/phosphor-burn.*
 
 gtk-update-icon-cache -f -t "$share/icons/hicolor" >/dev/null 2>&1 || true
 update-desktop-database "$share/applications" >/dev/null 2>&1 || true

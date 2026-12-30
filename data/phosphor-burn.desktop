@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Phosphor Burn
-Comment=Drag, drop and burn data to Blu-ray and M-DISC
-Exec=phosphor-burn
-Icon=phosphor-burn
-Terminal=false
-Categories=AudioVideo;DiscBurning;
-StartupWMClass=phosphor-burn

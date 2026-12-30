@@ -8,3 +8,7 @@ dist/
 *.AppImage
 .mypy_cache/
 .ruff_cache/
+repo/
+.flatpak-builder/
+*.flatpak
+build-notices/

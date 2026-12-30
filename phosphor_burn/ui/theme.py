@@ -32,6 +32,7 @@ def stylesheet(look: str = "modern") -> str:
 QMainWindow, QWidget {{ background: {t['PANEL_BG']}; color: {t['LABEL']}; }}
 QLabel {{ background: transparent; }}
 QLabel#dim {{ color: {t['DIM']}; }}
+QLabel#credit {{ color: {t['DIM']}; font-size: 11px; }}
 QLabel#h {{ color: {t['ACCENT']}; font-weight: 600; }}
 QFrame#card {{ background: {t['PANEL_FACE']}; border: 1px solid {t['PANEL_EDGE']}; border-radius: 8px; }}
 QFrame#hint {{ background: {t['INPUT_BG']}; border: 1px solid {t['PANEL_EDGE']}; border-left: 4px solid {t['ACCENT']}; border-radius: 6px; }}

@@ -19,3 +19,11 @@ def tree(tmp_path):
     (root / "models" / "sub dir" / "ünï" / "файл.txt").write_text("hello\n")
     (root / "notes.txt").write_text("notes\n")
     return root
+
+
+@pytest.fixture(autouse=True)
+def private_folders(tmp_path_factory, monkeypatch):
+    """No test reads or writes the real disc list, settings or image cache."""
+    base = tmp_path_factory.mktemp("xdg")
+    for var in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.setenv(var, str(base / var))

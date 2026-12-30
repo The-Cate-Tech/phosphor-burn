@@ -137,6 +137,12 @@ def main(argv: list[str]) -> int:
         die("pycdlib's COPYING (LGPL-2.1) is not in its dist-info")
     copy(pyc[0], out / "pycdlib" / "COPYING-LGPL-2.1.txt")
 
+    # jeepney (MIT).
+    jee = sorted(sp.glob("jeepney-*.dist-info/licenses/LICENSE*")) + sorted(sp.glob("jeepney-*.dist-info/LICENSE*"))
+    if not jee:
+        die("jeepney's LICENSE (MIT) is not in its dist-info")
+    copy(jee[0], out / "jeepney" / "LICENSE-MIT.txt")
+
     if (sp / "PySide6/Qt/lib/libxcb-cursor.so.0").exists() and not (out / "libxcb-cursor").is_dir():
         die("libxcb-cursor is bundled but its licence was not copied")
 
@@ -145,19 +151,20 @@ def main(argv: list[str]) -> int:
         copy(qt_srcs[0] / "LICENSES" / "Unicode-3.0.txt", out / "icu" / "Unicode-3.0.txt")
 
     (out / "README.txt").write_text(
-        "Licences of everything inside this AppImage\n"
+        "Licences of everything in this package\n"
         "===========================================\n\n"
         "Phosphor Burn: GPL-3.0-or-later, ../LICENSE\n\n"
         "Qt 6 and Qt for Python (PySide6, shiboken6): LGPL-3.0-only, LGPL-3.0-only.txt with\n"
         "GPL-3.0-only.txt. Third-party code inside Qt: qt/ATTRIBUTIONS.txt, texts in qt/LICENSES/.\n"
         "Qt's libraries are separate .so files under usr/python/lib/" + PY + "/site-packages/\n"
-        "PySide6/Qt/lib. To use your own build of Qt, run the AppImage with --appimage-extract and\n"
-        "replace them.\n\n"
+        "PySide6/Qt/lib. To use your own build of Qt, replace them (an AppImage: run it with\n"
+        "--appimage-extract first).\n\n"
         "ICU (libicu*.so, shipped with PySide6): Unicode-3.0, icu/Unicode-3.0.txt\n\n"
         + ("libxcb-cursor (beside Qt's libraries, for X11): MIT, libxcb-cursor/\n\n"
            if (out / "libxcb-cursor").is_dir() else "") +
         "pycdlib: LGPL-2.1-only, pycdlib/COPYING-LGPL-2.1.txt (used under its section 3; see\n"
         "docs/LICENSING.md in the source)\n\n"
+        "jeepney: MIT, jeepney/LICENSE-MIT.txt\n\n"
         "CPython and the libraries compiled into it (python-build-standalone): texts in python/\n"
         + "".join(f"  {n}\n" for n in py)
         + "\nWhere to get the source of all of it: ../SOURCES.txt\n", encoding="utf-8")

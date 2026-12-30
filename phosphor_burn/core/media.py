@@ -4,12 +4,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
 from dataclasses import dataclass
 from collections.abc import Callable
+from pathlib import Path
 
+from . import host
 from .util import fmt_bytes, install_hint
 
 BLOCK = 2048  # bytes per optical block
@@ -35,6 +38,7 @@ class Media:
     status: str = "no_disc"  # blank | appendable | closed | other | no_disc
     writable_blocks: int = 0
     product: str = ""
+    tray: str = ""  # "open", "empty" or "loading", when that is all that is known
 
     @property
     def capacity_bytes(self) -> int:
@@ -58,19 +62,28 @@ class Media:
         return any(k in t for k in ("-RE", "RW", "RAM", "OVERWRITE", "STDIO"))
 
     @property
+    def read_only(self) -> bool:
+        """A pressed disc (a film, a game, an installer): nothing can be written to it at all."""
+        return "ROM" in self.media_type.upper()
+
+    @property
     def write_once(self) -> bool:
         """True for BD-R, M-DISC, DVD-R and CD-R: whatever is burned stays for good."""
-        return self.has_disc and bool(self.media_type) and not self.rewritable
+        return self.has_disc and bool(self.media_type) and not self.rewritable and not self.read_only
 
     def describe(self) -> str:
         if not self.has_disc:
-            return f"{self.drive or self.device}: no disc"
+            return f"{self.drive or self.device}: " + {"open": "tray open", "loading": "reading the disc…"}.get(
+                self.tray, "no disc")
         kind = self.media_type or "unknown media"
         if self.write_once:
             kind += " (write-once)"
         state = {"blank": "blank", "appendable": "has data, open", "closed": "has data, closed"}.get(
             self.status, self.status)
-        return f"{self.drive or self.device}: {kind}, {state}, {fmt_bytes(self.capacity_bytes)} free"
+        if self.read_only:
+            state = "a pressed disc, can only be read"
+        room = f", {fmt_bytes(self.capacity_bytes)} free" if self.capacity_bytes else ""
+        return f"{self.drive or self.device}: {kind}, {state}{room}"
 
 
 Runner = Callable[[list[str], int], "tuple[int, str]"]
@@ -79,8 +92,8 @@ Runner = Callable[[list[str], int], "tuple[int, str]"]
 def run_xorriso(argv: list[str], timeout: int = 90) -> tuple[int, str]:
     env = dict(os.environ, LC_ALL="C")
     try:
-        cp = subprocess.run(["xorriso", *argv], capture_output=True, text=True, env=env,
-                            timeout=timeout)
+        cp = subprocess.run(["xorriso", *argv], capture_output=True, text=True, errors="replace",
+                            env=env, timeout=timeout)
     except FileNotFoundError as exc:
         raise MediaError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
     except subprocess.TimeoutExpired as exc:
@@ -151,21 +164,54 @@ def detect(device: str = "/dev/sr0", runner: Runner = run_xorriso) -> Media:
     return media
 
 
+def look(device: str = "/dev/sr0") -> Media:
+    """What is in the drive, without ever moving its tray. For looking unasked (the window does every
+    few seconds): detect() would close a tray somebody just opened."""
+    state = host.tray(device)
+    if state in ("open", "empty", "loading"):
+        return Media(device, dict(drives()).get(os.path.realpath(device), ""), status="no_disc", tray=state)
+    return detect(device)
+
+
 def eject_disc(device: str = "/dev/sr0", runner=subprocess.run) -> None:
     """Unmount the disc if the desktop mounted it, then open the tray. Runs as the normal user."""
     env = dict(os.environ, LC_ALL="C")
     try:
-        runner(["udisksctl", "unmount", "-b", device], capture_output=True, text=True, env=env, timeout=30)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass  # not mounted, or no udisks: eject below still tries
+        runner(["udisksctl", "unmount", "-b", os.path.realpath(device)], capture_output=True, text=True,
+               env=env, timeout=30)
+    except FileNotFoundError:
+        with contextlib.suppress(host.HostError):
+            host.udisks_unmount(device)
+    except subprocess.TimeoutExpired:
+        pass  # eject below still tries
     try:
         cp = runner(["eject", device], capture_output=True, text=True, env=env, timeout=30)
-    except FileNotFoundError as exc:
-        raise MediaError("the eject program is missing (" + install_hint("eject") + ")") from exc
+    except FileNotFoundError:
+        try:
+            host.open_tray(device)
+            return
+        except host.HostError as exc:
+            raise MediaError(f"the drive would not open: {exc}. Close any window showing the disc and "
+                             "try again, or press the drive's button.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise MediaError("the drive did not open in 30 seconds. Close any window showing the disc and "
+                         "try again, or press the drive's button.") from exc
     if cp.returncode != 0:
         msg = ((cp.stderr or "") + (cp.stdout or "")).strip().splitlines()
         raise MediaError("the drive would not open: " + (msg[-1] if msg else "unknown reason")
                          + ". Close any window showing the disc and try again, or press the drive's button.")
+
+
+def drives(dev: Path = Path("/dev"), sys_block: Path = Path("/sys/block")) -> list[tuple[str, str]]:
+    """[("/dev/sr0", "ASUS BW-16D1X-U"), ...] from the kernel's own list, without touching a drive."""
+    found = []
+    for p in dev.glob("sr[0-9]*"):
+        name = []
+        for part in ("vendor", "model"):
+            with contextlib.suppress(OSError):
+                name.append((sys_block / p.name / "device" / part).read_text().strip())
+        found.append((str(p), " ".join(n for n in name if n)))
+    return sorted(found, key=lambda d: int(re.sub(r"\D", "", d[0]) or 0))
 
 
 def list_devices(runner: Runner = run_xorriso) -> list[tuple[str, str]]:

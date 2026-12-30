@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 GIB = 1024 ** 3
@@ -11,6 +12,15 @@ MIB = 1024 ** 2
 
 # progress(stage, done, total): stage is a short word such as "hash", "image", "burn", "verify"
 ProgressFn = Callable[[str, int, int], None]
+
+
+class Cancelled(BaseException):
+    """The person pressed Cancel. Not an Exception, so no `except Exception` on the way out can
+    mistake it for a bad file and carry on."""
+
+
+def in_flatpak() -> bool:
+    return os.path.exists("/.flatpak-info")
 
 
 def no_progress(stage: str, done: int, total: int) -> None:

@@ -9,11 +9,17 @@ flag) should ever make that True. Nothing a model or script proposes may set it.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+import time
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from .media import Media
 from .util import MIB, ProgressFn, no_progress, install_hint
@@ -81,46 +87,72 @@ def burn_command(image: Path | str, device: str, eject: bool = True,
     return cmd
 
 
-def _lines(stream):
-    """Split xorriso's output on both \\n and \\r, since progress is redrawn in place."""
-    buf = b""
-    while chunk := stream.read(256):
-        buf += chunk
-        while True:
-            m = re.search(rb"[\r\n]", buf)
-            if not m:
-                break
-            line, buf = buf[:m.start()], buf[m.end():]
+def _follow(log: BinaryIO, proc: subprocess.Popen, pause: float = 0.2) -> Iterator[str]:
+    """Lines from xorriso's log file as they are written, until it ends. Split on both \\n and \\r,
+    since progress is redrawn in place."""
+    buf, pos = b"", 0
+    while True:
+        ended = proc.poll() is not None  # asked before reading, so the last lines are never missed
+        log.seek(pos)
+        chunk = log.read()
+        pos += len(chunk)
+        *lines, buf = re.split(rb"[\r\n]", buf + chunk)
+        if ended:
+            lines.append(buf)
+        for line in lines:
             if line.strip():
                 yield line.decode("utf-8", "replace").strip()
-    if buf.strip():
-        yield buf.decode("utf-8", "replace").strip()
+        if ended:
+            return
+        if not chunk:
+            time.sleep(pause)
 
 
 def burn_image(image: Path | str, device: str, *, confirmed: bool, eject: bool = True,
-               speed: str | None = None, progress: ProgressFn = no_progress) -> None:
+               speed: str | None = None, progress: ProgressFn = no_progress,
+               keep_log: Path | None = None) -> str:
+    """Burn it and wait for the end. Returns "" or a note about something minor that went wrong
+    after the disc was finished (the tray did not open).
+
+    xorriso runs in its own session and writes to a file, not to a pipe (D26). Ctrl+C, a closed
+    terminal or a crash of this program must not reach it: it would stop in the middle of a disc
+    that can only be written once. It then simply finishes the burn on its own.
+    """
     if confirmed is not True:
         raise ConfirmationRequired("a burn must be confirmed by a person")
     cmd = burn_command(image, device, eject, speed)
+    total = os.path.getsize(image)
+    log = tempfile.TemporaryFile()
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                env=dict(os.environ, LC_ALL="C"))
-    except FileNotFoundError as exc:
-        raise BurnError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
-    tail: deque[str] = deque(maxlen=12)
-    try:
-        for line in _lines(proc.stdout):
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    env=dict(os.environ, LC_ALL="C"), start_new_session=True)
+        except FileNotFoundError as exc:
+            raise BurnError("xorriso is not installed (" + install_hint("xorriso") + ")") from exc
+        tail: deque[str] = deque(maxlen=12)
+        written = failed = failed_after = False
+        for line in _follow(log, proc):
             tail.append(line)
+            if "completed successfully" in line:
+                written = True
+            elif "FAILURE" in line or "FATAL" in line:
+                failed, failed_after = failed or not written, failed_after or written
             m = UPDATE_RE.search(line)
             if m:
-                progress("burn", int(m.group(1)) * MIB, int(m.group(2)) * MIB)
-    finally:
-        # Never leave xorriso running unwatched: wait for it even if progress reporting failed.
+                # Showing progress may fail (a closed terminal). The burn is what matters.
+                with contextlib.suppress(Exception):
+                    progress("burn", int(m.group(1)) * MIB, int(m.group(2)) * MIB)
         rc = proc.wait()
-        if proc.stdout:
-            proc.stdout.close()
-    failed = any("FAILURE" in ln for ln in tail)
-    if rc != 0 or failed:
+        if keep_log is not None:
+            with contextlib.suppress(OSError):
+                log.seek(0)
+                with open(keep_log, "wb") as out:
+                    shutil.copyfileobj(log, out)
+    finally:
+        log.close()
+    if failed or (rc != 0 and not written):
         raise BurnError("xorriso reported a failure: " + " | ".join(tail))
-    total = os.path.getsize(image)
     progress("burn", total, total)
+    if rc != 0 or failed_after:
+        return "The disc was written, but the drive reported a problem afterwards: " + tail[-1]
+    return ""

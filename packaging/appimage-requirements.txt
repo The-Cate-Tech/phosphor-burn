@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
-# Exactly what goes into the AppImage (D23). pip installs these with --require-hashes, so a
+# Exactly what goes into the AppImage, RPM, .deb, Arch package and tarball (D23, D25). pip installs these with --require-hashes, so a
 # changed or swapped file stops the build. To update: change a version here, replace its hash
 # with the one PyPI lists for that file, then rebuild and re-read the notices it writes.
 # The Qt version here must match QT_VERSION in scripts/build-appimage.sh.
@@ -10,3 +10,5 @@ shiboken6==6.12.1 \
     --hash=sha256:d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03
 pycdlib==1.23.0 \
     --hash=sha256:c45d8b18b49a9845e1548c697441632dbd87b29f20ecee819837577f11724a77
+jeepney==0.9.0 \
+    --hash=sha256:97e5714520c16fc0a45695e5365a2e11b81ea79bba796e26f9f1d178cb182683

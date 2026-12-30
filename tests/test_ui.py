@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
 import os
+import shutil
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,6 +20,13 @@ from phosphor_burn.ui.window import MainWindow
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+def fake_drive(monkeypatch, fn):
+    """The window looks by itself with look(), and with detect() when asked or about to burn."""
+    from phosphor_burn.ui import window as wm
+    monkeypatch.setattr(wm, "detect", fn)
+    monkeypatch.setattr(wm, "look", fn)
 
 
 def wait(app, cond, secs=60):
@@ -160,7 +169,7 @@ def test_places_mount_on_click(app, tree, tmp_path, monkeypatch):
 def test_a_real_disc_always_sets_the_size(app, tree, monkeypatch):
     from phosphor_burn.ui import window as wm
     dl = Media("/dev/sr0", "ASUS", "BD-R sequential recording", "blank", 24438784)
-    monkeypatch.setattr(wm, "detect", lambda dev: dl)
+    fake_drive(monkeypatch, lambda dev: dl)
     w = MainWindow()
     w._poll.stop()
     assert wait(app, lambda: w.media.has_disc)
@@ -175,9 +184,8 @@ def test_a_real_disc_always_sets_the_size(app, tree, monkeypatch):
 
 
 def test_watcher_picks_up_a_disc(app, tree, monkeypatch):
-    from phosphor_burn.ui import window as wm
     state = {"m": Media("/dev/sr0", "ASUS")}
-    monkeypatch.setattr(wm, "detect", lambda dev: state["m"])
+    fake_drive(monkeypatch, lambda dev: state["m"])
     w = MainWindow()
     w._poll.stop()
     w.show()
@@ -207,11 +215,10 @@ def test_eject_button_opens_tray(app, tree, monkeypatch):
 
 def test_no_disc_is_not_an_error_on_startup(app, tmp_path, monkeypatch):
     from phosphor_burn.core import MediaError
-    from phosphor_burn.ui import window as wm
 
     def boom(dev):
         raise MediaError("xorriso is not installed")
-    monkeypatch.setattr(wm, "detect", boom)
+    fake_drive(monkeypatch, boom)
     w = MainWindow()
     w._poll.stop()
     assert wait(app, lambda: "can't read the drive" in w.disc_label.text())
@@ -322,10 +329,21 @@ def test_closing_is_refused_during_a_burn(app, monkeypatch):
     monkeypatch.setattr(wm.QMessageBox, "warning", lambda *a, **k: None)
     w = MainWindow()
     w._poll.stop()
+    go = threading.Event()
+
+    def job(j):
+        j.commit()
+        go.wait(20)
+
     w._burning = True
+    burn = w._long(job, lambda _r: None)
+    assert wait(app, lambda: burn.committed)
     ev = QCloseEvent()
     w.closeEvent(ev)
-    assert not ev.isAccepted()
+    assert not ev.isAccepted() and not burn.cancel()
+    assert wait(app, lambda: not w.btn_cancel.isVisibleTo(w), 5)
+    go.set()
+    assert wait(app, lambda: not w.busy)
     w._burning = False
     ev = QCloseEvent()
     w.closeEvent(ev)
@@ -338,7 +356,7 @@ def test_the_disc_is_read_again_just_before_burning(app, tree, monkeypatch):
     blank = Media("/dev/sr0", "d", "BD-R sequential recording", "blank", 24438784)
     used = Media("/dev/sr0", "d", "BD-R sequential recording", "appendable", 1000)
     reads = []
-    monkeypatch.setattr(wm, "detect", lambda dev: reads.append(dev) or (blank if len(reads) == 1 else used))
+    fake_drive(monkeypatch, lambda dev: reads.append(dev) or (blank if len(reads) == 1 else used))
     burned = []
     monkeypatch.setattr(wm, "burn_image", lambda *a, **k: burned.append(a))
     monkeypatch.setattr(wm, "work_dir", lambda: tree.parent)
@@ -382,6 +400,15 @@ def test_test_mode_folder_argument_is_optional(monkeypatch):
         def running_jobs(self):
             return 0
 
+        def wait_for_jobs(self, secs):
+            return True
+
+        def receive(self, paths):
+            got["add"] = paths
+
+        class bus:
+            stop = staticmethod(lambda: None)
+
     class FakeApp:
         def __init__(self, *a):
             pass
@@ -396,6 +423,8 @@ def test_test_mode_folder_argument_is_optional(monkeypatch):
     assert got["look"] == "crt" and got["test"] and got["test"] != "--look"
     appmod.run(["--test-mode", "/tmp/x"])
     assert got["test"] == "/tmp/x"
+    appmod.run(["--look=crt", "--add", "/tmp/a b", "file:///tmp/c%20d"])
+    assert got["look"] == "crt" and got["add"] == ["/tmp/a b", "/tmp/c d"]
 
 
 def test_app_grid_button_only_for_an_unlisted_appimage(app, tmp_path, monkeypatch):
@@ -412,4 +441,240 @@ def test_app_grid_button_only_for_an_unlisted_appimage(app, tmp_path, monkeypatc
     assert w.btn_grid.isVisibleTo(w)
     w.btn_grid.click()
     assert not w.btn_grid.isVisibleTo(w) and "app grid" in w.status.text()
-    assert (tmp_path / "share/applications/phosphor-burn.desktop").exists()
+    assert (tmp_path / "share/applications/io.github.the_cate_tech.PhosphorBurn.desktop").exists()
+
+
+# --- 0.2.0 ---------------------------------------------------------------------------------------
+
+def quiet(**kw):
+    w = MainWindow(**kw)
+    w._poll.stop()
+    return w
+
+
+def test_name_version_and_author_are_on_the_window(app):
+    from phosphor_burn import __version__
+    assert quiet().credit.text() == f"Phosphor Burn {__version__}  ·  By Dennis Godowsky, a.k.a. Cate-Tech"
+
+
+def test_a_scan_that_fails_does_not_block_the_window(app, tree, monkeypatch, tmp_path):
+    """Before 0.2.0 the window said "Measuring…" for ever and Burn never worked again."""
+    from phosphor_burn.ui import window as wm
+    w = quiet(test_target=str(tmp_path / "out"))
+    monkeypatch.setattr(wm, "scan_path", lambda *a: 1 / 0)
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: not w.project.entries)
+    assert w.disc.topLevelItemCount() == 0 and "taken off" in w.status.text()
+
+
+def test_a_late_scan_of_a_removed_item_is_dropped(app, tree, monkeypatch, tmp_path):
+    from phosphor_burn.ui import window as wm
+    from phosphor_burn.core import Scan
+    go, seen = threading.Event(), []
+
+    def slow(src, name):
+        seen.append(1)
+        if len(seen) == 1:
+            go.wait(20)
+            return Scan(files=999, bytes=999)
+        return Scan(files=1, bytes=1)
+
+    monkeypatch.setattr(wm, "scan_path", slow)
+    w = quiet(test_target=str(tmp_path / "out"))
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: seen)
+    w.clear_all()
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    go.set()
+    assert wait(app, lambda: not w.running_jobs())
+    app.processEvents()
+    assert w.scans["src"].files == 1
+
+
+def test_cancel_stops_before_the_disc_and_cleans_up(app, tree, monkeypatch, tmp_path):
+    from phosphor_burn.ui import window as wm
+    monkeypatch.setattr(wm, "work_dir", lambda: tmp_path)
+    burned = []
+    monkeypatch.setattr(wm, "burn_image", lambda *a, **k: burned.append(a))
+    started = threading.Event()
+
+    def slow_hash(project, job):
+        started.set()
+        for _ in range(2000):
+            job("hash", 1, 2)
+            time.sleep(0.01)
+
+    monkeypatch.setattr(wm, "hash_project", slow_hash)
+    w = quiet(test_target=str(tmp_path / "out"))
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    w.confirm_burn = lambda text, once=False: True
+    w.start_burn()
+    assert w.btn_cancel.isVisibleTo(w)
+    assert wait(app, started.is_set)
+    w.btn_cancel.click()
+    assert wait(app, lambda: not w.busy, 10)
+    assert not burned and "Cancelled" in w.status.text()
+    assert not list(tmp_path.glob("img-*")) and not w.btn_cancel.isVisibleTo(w)
+
+
+def test_images_left_by_a_crash_are_swept_but_not_ones_in_use(tmp_path, monkeypatch):
+    from phosphor_burn.ui import window as wm
+    monkeypatch.setattr(wm, "work_dir", lambda: tmp_path)
+    left = tmp_path / "img-left"
+    left.mkdir()
+    (left / "lock").touch()
+    old = tmp_path / "img-old"
+    old.mkdir()
+    os.utime(old, (1, 1))
+    recent = tmp_path / "img-recent"
+    recent.mkdir()
+    with wm.job_folder() as used:
+        assert wm.sweep() == 2
+        assert used.exists() and recent.exists() and not left.exists() and not old.exists()
+    assert not used.exists()
+
+
+def test_changing_the_drive_forgets_the_old_disc(app, monkeypatch):
+    blank = Media("/dev/sr0", "d", "BD-R", "blank", 24438784)
+    fake_drive(monkeypatch, lambda dev: blank if dev == "/dev/sr0" else Media(dev))
+    w = quiet()
+    assert wait(app, lambda: w.media.is_blank)
+    w.device.setText("/dev/sr1")
+    w._device_changed()
+    assert not w.media.is_blank
+    assert wait(app, lambda: not w._detecting)
+    assert w.media.device == "/dev/sr1" and not w.media.is_blank
+
+
+def test_what_is_left_out_is_said_before_burning(app, tree, tmp_path):
+    (tree / "link").symlink_to("/etc")
+    w = quiet(test_target=str(tmp_path / "out"))
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    seen = {}
+    w.confirm_burn = lambda text, once=False: seen.update(t=text) and False
+    w.start_burn()
+    assert "LEFT OUT" in seen["t"] and "symlink" in seen["t"]
+
+
+def test_save_image_then_burn_it(app, tree, tmp_path):
+    from phosphor_burn.core import verify_image
+    w = quiet(test_target=str(tmp_path / "out"))
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    out = tmp_path / "saved.iso"
+    w._save_image_to(out)
+    assert wait(app, lambda: not w.busy)
+    assert verify_image(out).ok and "Saved" in w.status.text()
+    w.confirm_burn = lambda text, once=False: True
+    w.burn_image_file(out)
+    assert wait(app, lambda: not w.busy)
+    assert verify_image(tmp_path / "out/test-disc.img").ok, w.status.text()
+
+
+def test_an_image_needs_a_blank_disc_and_a_yes(app, tmp_path, monkeypatch):
+    from phosphor_burn.ui import window as wm
+    img = tmp_path / "x.iso"
+    img.write_bytes(b"x" * 4096)
+    burned = []
+    monkeypatch.setattr(wm, "burn_image", lambda *a, **k: burned.append(a) or "")
+    disc = [Media("/dev/sr0", "d", "BD-R", "closed", 0)]
+    fake_drive(monkeypatch, lambda dev: disc[0])
+    w = quiet()
+    assert wait(app, lambda: w.media.has_disc)
+    w.confirm_burn = lambda *a: pytest.fail("asked although the disc is not blank")
+    w.burn_image_file(img)
+    assert "not blank" in w.status.text()
+    w.media = disc[0] = Media("/dev/sr0", "d", "BD-R", "blank", 24438784)
+    asked = []
+    w.confirm_burn = lambda text, once=False: asked.append(once) and False
+    w.burn_image_file(img)
+    assert asked == [True] and not burned
+    w.confirm_burn = lambda text, once=False: True
+    w.burn_image_file(img)
+    assert wait(app, lambda: not w.busy)
+    assert len(burned) == 1 and img.exists()  # burned from where it is, never deleted
+
+
+def test_a_real_burn_goes_on_the_disc_list_and_verify_finds_it(app, tree, monkeypatch, tmp_path):
+    from phosphor_burn.core import catalog, verify_image
+    from phosphor_burn.ui import window as wm
+    fake_drive(monkeypatch, lambda dev: Media(dev, "d", "BD-R", "blank", 24438784))
+    kept = tmp_path / "kept.img"
+    monkeypatch.setattr(wm, "burn_image", lambda img, *a, **k: shutil.copy(img, kept) and "")
+    monkeypatch.setattr(wm, "verify_device", lambda dev, j: verify_image(kept, j))
+    w = quiet()
+    assert wait(app, lambda: w.media.is_blank)
+    w.add_paths([str(tree)])
+    assert wait(app, lambda: len(w.scans) == 1)
+    w.confirm_burn = lambda text, once=False: True
+    w.start_burn()
+    assert wait(app, lambda: not w.busy)
+    w.verify_disc()
+    assert wait(app, lambda: not w.busy)
+    (disc, hits), = catalog.search("gguf")
+    assert hits == ["src/models/a.gguf"] and disc.burned and disc.last_check.startswith("passed")
+    from phosphor_burn.ui.discs import DiscsDialog
+    dlg = DiscsDialog()
+    dlg.find.setText("a.gguf")
+    dlg.fill()
+    assert dlg.tree.topLevelItemCount() == 1 and dlg.tree.topLevelItem(0).childCount() == 1
+
+
+def test_a_proposal_only_adds_files_after_yes(app, tree, tmp_path):
+    w = quiet(test_target=str(tmp_path / "out"))
+    for yes, entries in ((False, 0), (True, 1)):
+        got = []
+        t = threading.Thread(target=lambda: got.append(w._ask_from_bus([str(tree)], "<b>because</b>")))
+        t.start()
+        assert wait(app, lambda: w._proposal_box is not None)
+        box = w._proposal_box
+        assert not w.project.entries and "<b>because</b>" in box.text()
+        next(b for b in box.buttons() if b.text() == ("Add to the disc" if yes else "Dismiss")).click()
+        assert wait(app, lambda: got)
+        t.join()
+        assert len(w.project.entries) == entries and not w.busy
+        assert got[0].startswith("added" if yes else "dismissed")
+
+
+def test_the_bus_is_off_until_switched_on(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    w = quiet()
+    assert not w.bus.running and not list(tmp_path.glob("*.sock"))
+    w.set_bus(True)
+    assert w.bus.running and (tmp_path / "phosphor-burn.sock").exists()
+    w.set_bus(False)
+    assert not list(tmp_path.glob("*.sock"))
+
+
+def test_an_image_from_another_app_is_asked_about(app, tmp_path):
+    img = tmp_path / "x.iso"
+    img.write_bytes(b"x")
+    w = quiet(test_target=str(tmp_path / "out"))
+    box, as_image = w.build_image_question(str(img))
+    assert [b.text().replace("&", "") for b in box.buttons()].count("Burn it as the disc") == 1
+    assert as_image.text() == "Burn it as the disc"
+    w.receive([str(img), str(tmp_path)])  # several things: they are files to put on a disc
+    assert len(w.project.entries) == 2
+
+
+def test_looking_unasked_never_closes_the_tray(app, monkeypatch):
+    """xorriso shuts an open tray to read it. 0.1.x did that seconds after every burn."""
+    from phosphor_burn.core import host, media
+    from phosphor_burn.ui import window as wm
+    monkeypatch.setattr(host, "tray", lambda dev: "open")
+    touched = []
+    monkeypatch.setattr(media, "detect", lambda dev: touched.append(dev) or Media(dev))
+    monkeypatch.setattr(wm, "detect", lambda dev: touched.append(dev) or Media(dev))
+    w = quiet()
+    assert wait(app, lambda: not w._detecting)
+    for _ in range(3):
+        w.show()
+        w._poll_disc()
+        assert wait(app, lambda: not w._detecting)
+    assert not touched and "tray open" in w.disc_label.text()
+    w.detect_disc()  # asked for: now it may
+    assert wait(app, lambda: not w._detecting)
+    assert touched == ["/dev/sr0"]

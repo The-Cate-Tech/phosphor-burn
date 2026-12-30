@@ -4,7 +4,7 @@
 
 import pytest
 
-from phosphor_burn import desktop
+from phosphor_burn import APP_ID, desktop
 
 
 @pytest.fixture
@@ -30,12 +30,12 @@ def test_install_writes_entry_and_icons(home):
     assert desktop.needs_entry()
     entry = desktop.install()
     text = entry.read_text()
-    assert f'Exec="{img}"' in text and "Icon=phosphor-burn" in text
-    assert "StartupWMClass=phosphor-burn" in text
+    assert f'Exec="{img}"' in text and f"Icon={APP_ID}" in text
+    assert f"StartupWMClass={APP_ID}" in text
     assert desktop._exec_of(entry) == str(img)  # the quoted path reads back intact
     share = tmp / "share/icons/hicolor"
-    assert (share / "scalable/apps/phosphor-burn.svg").exists()
-    assert (share / "256x256/apps/phosphor-burn.png").exists()
+    assert (share / f"scalable/apps/{APP_ID}.svg").exists()
+    assert (share / f"256x256/apps/{APP_ID}.png").exists()
     assert not desktop.needs_entry()
 
 
@@ -64,7 +64,7 @@ def test_remove_undoes_install(home):
     desktop.install()
     assert desktop.remove() is True
     assert not desktop.entry_path().exists()
-    assert not (tmp / "share/icons/hicolor/scalable/apps/phosphor-burn.svg").exists()
+    assert not (tmp / f"share/icons/hicolor/scalable/apps/{APP_ID}.svg").exists()
 
 
 @pytest.mark.parametrize("name", ["plain.AppImage", "with space.AppImage", 'q"uote$and`tick.AppImage',
@@ -75,3 +75,11 @@ def test_awkward_paths_round_trip(tmp_path, monkeypatch, name):
     img.write_bytes(b"x")
     entry = desktop.install(img)
     assert desktop._exec_of(entry) == str(img)
+
+
+def test_the_0_1_entry_is_replaced_not_doubled(home):
+    old = desktop.entry_path(desktop.LEGACY_ID)
+    old.parent.mkdir(parents=True)
+    old.write_text(f"[Desktop Entry]\nExec=/old\n{desktop.MARK}\n")
+    desktop.install()
+    assert desktop.entry_path().exists() and not old.exists()

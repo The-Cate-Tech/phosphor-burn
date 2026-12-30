@@ -69,6 +69,17 @@ Every input is pinned by version and SHA-256, so the notices describe exactly wh
 build fails if a notice it needs is missing, and `tests/test_packaging.py` checks the pins agree
 with each other and that the notice writer cannot skip a missing licence.
 
+## The RPM, .deb, Arch package, tarball and Flatpak (0.2.0 onward)
+
+- **RPM, .deb, Arch, tarball:** the same files as the AppImage, so the same notices, the same
+  `SOURCES.txt` and the same written offer. The RPM's `License:` field names every licence inside.
+- **jeepney (MIT)** joined in 0.2.0. MIT code may be part of a GPL-3.0 program; its notice ships.
+- **Flatpak:** the same Python packages and notices, plus GNU xorriso, which is GPL-3.0-or-later.
+  Here we do hand out a copy, so its licence and copyright files are inside, and its exact source
+  is the pinned archive on ftp.gnu.org named in the manifest.
+- **The store listing** (`data/*.metainfo.xml`) is CC0-1.0, because stores copy and combine listings.
+  The pictures in it show only this app with made-up files (`scripts/screenshots.py`).
+
 ## What is not code
 
 - **xorriso, udisks, util-linux** are programs the app runs, and not linked. Their
@@ -93,7 +104,5 @@ They come in under the same licence, signed off with the Developer Certificate o
 
 - Whether Rocky's own xorriso and udisks2 RPMs declare the same licences as Debian's. They are
   not linked, so this doesn't change the result.
-- A Flatpak bundle's notices. Done for the AppImage (above); a Flatpak would get the same
-  treatment when one is built.
 - That every entry in Qt's attribution list is actually compiled into the Linux libraries. The
   list errs on the side of including a notice that isn't needed.

@@ -15,12 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Callable
 
-from .util import fmt_bytes, install_hint
+from . import host
+from .util import fmt_bytes, in_flatpak, install_hint
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
 SKIP_FSTYPES = {"swap", "LVM2_member", "crypto_LUKS", "linux_raid_member", "zfs_member", "ceph_bluestore"}
-SKIP_MOUNT_PREFIXES = ("/boot", "/sys", "/proc", "/dev", "/run/user", "/var/lib", "/snap", "[SWAP]")
+SKIP_MOUNT_PREFIXES = ("/app", "/usr", "/etc", "/run/host", "/run/flatpak", "/boot", "/sys", "/proc", "/dev", "/run/user", "/var/lib", "/snap", "[SWAP]")
 STANDARD = ("Documents", "Downloads", "Desktop", "Pictures", "Videos", "Music")
 
 
@@ -53,9 +54,11 @@ class Place:
 
 def _run(argv: list[str]) -> tuple[int, str]:
     try:
-        cp = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        cp = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=60)
+    except FileNotFoundError as exc:
         return 127, str(exc)
+    except subprocess.TimeoutExpired:
+        return 124, f"{argv[0]} did not answer in time"
     return cp.returncode, cp.stdout + cp.stderr
 
 
@@ -111,7 +114,12 @@ def list_places(runner: Runner = _run, home: Path | None = None) -> list[Place]:
     places = standard_folders(home)
     rc, text = runner(["lsblk", "-J", "-b", "-o",
                        "NAME,PATH,LABEL,FSTYPE,SIZE,MOUNTPOINTS,TYPE,RM,HOTPLUG"])
-    if rc == 0:
+    if in_flatpak():
+        try:
+            places += parse_lsblk(json.dumps({"blockdevices": host.udisks_drives()}))
+        except host.HostError:
+            pass  # the folders still work
+    elif rc == 0:
         places += parse_lsblk(text)
     return places
 
@@ -129,6 +137,11 @@ def mount_device(device: str, known: list[Place], runner: Runner = _run) -> str:
     if m and m.lastindex:
         return m.group(m.lastindex).strip().strip("`'\"")
     if rc == 127:
+        try:
+            return host.udisks_mount(device)
+        except host.HostError as exc:
+            if in_flatpak():
+                raise PlacesError(f"could not mount it: {exc}") from exc
         raise PlacesError("udisksctl is not installed (" + install_hint("udisks2") + ")")
     last = text.strip().splitlines()[-1] if text.strip() else ""
     raise PlacesError("could not mount it" + (f": {last}" if last else ""))

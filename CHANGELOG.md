@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-28)
+
+Safer burns, a searchable list of your discs, and packages for more systems. The reasons are in
+docs/DECISIONS.md, D25 to D30.
+
+A running burn is protected:
+- It carries on if the window crashes, a terminal closes, or Ctrl+C is pressed. Before, any of these
+  could stop the burner half-way and ruin a write-once disc.
+- The computer is asked not to sleep or shut down while a disc is written.
+- The tray no longer closes by itself. Looking for a disc used to pull an open tray shut, also
+  moments after a burn had opened it.
+- A tray that doesn't open afterwards is no longer reported as a failed burn.
+
+Fixed, things that got stuck or failed:
+- A folder that couldn't be read left the window saying "Measuring" for ever, with Burn blocked.
+- A job that failed at once could leave the window locked.
+- File names that aren't valid UTF-8 (common on old drives) crashed the scan. Names too long for a
+  disc failed only after all checksums were done. Both are now left out at once, with the reason.
+- Files you may not read are found while measuring, not after an hour of checksums.
+- Very deep folders no longer fail.
+- Removing something and adding it again while it was being measured could show the wrong size.
+- Typing another drive's name kept the old drive's disc on screen.
+- Verify works where the desktop refuses to mount a disc (over SSH, for example), and Open disc finds
+  discs whose label has accents.
+- `phosphor-burn build` could delete a file already at the output path when it failed early.
+- An eject that hangs is explained. A pressed disc (a film) is no longer called write-once.
+- Disc images left behind by a crash, up to 50 GB each, are deleted at the next start.
+
+New:
+- **Cancel**, during checksums, image building and Verify. It disappears once writing starts.
+- **My discs** (*More* menu, or `phosphor-burn discs WORDS`): find which disc a file is on and when
+  each disc last passed. Kept on this computer only.
+- **Save the disc as an image file**, and **burn an image file**.
+- **Files from other apps:** `phosphor-burn FILE...` opens with them on the list.
+- **The Phosphor bus**, off by default: a local model can ask and suggest, never burn (docs/BUS.md).
+- What is left out of the disc is listed in the question before the burn.
+- A choice of drive in the *More* menu when there are several, and *Check for updates*.
+- The name, version and author along the bottom of the window.
+- `--selftest`, and packages: RPM, .deb, Arch PKGBUILD, Flatpak and a portable tarball, beside the
+  AppImage. Built on GitHub and installed there on six systems before anything is published.
+
+Changed:
+- The menu entry and icons are named after the app ID. An entry made by 0.1.x is replaced.
+- Labels are shown in capitals, which is how they were always written to the disc.
+- One new dependency: jeepney (MIT).
+- Docs: the author reports every speed setting has now burned a 50 GB M-DISC successfully (D18). New
+  pages: docs/BUS.md and docs/CONNECTIONS.md. THIRD-PARTY.md had two damaged sentences; repaired.
+
 ## 0.1.3 (2026-12-17)
 
 - **Add to app grid.** Run straight from a download, an AppImage has no menu entry, so GNOME and

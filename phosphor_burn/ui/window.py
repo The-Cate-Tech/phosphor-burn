@@ -4,31 +4,39 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QEvent, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QDir, QEvent, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QSplitter, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
 from ..core.burn import SPEEDS
-from .. import desktop
+from .. import __author__, __version__, desktop, howinstalled
 from ..core import (PRESETS, DiscProject, Media, MediaError, Place, ProjectError, Scan, build_image,
                     burn_image, check_fits, check_space, detect, eject_disc, estimate_image_bytes,
                     hash_project, list_places, mount_device, scan_path, verify_device,
                     verify_image)
+from ..core import BurnError, catalog, drives, keep_awake, look
+from ..core.bus import Bus
+from ..core.project import Entry
 from ..core.verify import mount_for_verify
 from ..core.util import fmt_bytes
+from .discs import DiscsDialog
 from .disctree import DiscTree, FileTree
 from .meter import CapacityMeter
 from .theme import LOOKS, stylesheet
 from .workers import Worker
 
+IMAGE_TYPES = (".iso", ".img", ".udf")
 FROM_DRIVE = "Size from the disc in the drive"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -41,14 +49,53 @@ def work_dir() -> Path:
     return base
 
 
+@contextlib.contextmanager
+def job_folder():
+    """A temporary folder for one disc image. It holds a lock while in use, so sweep() can tell a
+    folder in use from one a crash or a power cut left behind."""
+    tmp = Path(tempfile.mkdtemp(prefix="img-", dir=work_dir()))
+    lock = open(tmp / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield tmp
+    finally:
+        lock.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def sweep() -> int:
+    """Delete disc images left behind by a crash (up to a disc's worth of space each)."""
+    gone = 0
+    for d in work_dir().glob("img-*"):
+        try:
+            with open(d / "lock") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except FileNotFoundError:  # made by 0.1.x, which had no lock: only when clearly old
+            with contextlib.suppress(OSError):
+                if time.time() - d.stat().st_mtime < 2 * 86400:
+                    continue
+        except OSError:
+            continue  # in use
+        shutil.rmtree(d, ignore_errors=True)
+        gone += 1
+    return gone
+
+
 class MainWindow(QMainWindow):
+    _proposal = Signal(object)  # from the bus thread to the window
+
     def __init__(self, look: str = "modern", test_target: str | None = None) -> None:
         super().__init__()
         self.look = look if look in LOOKS else "modern"
         self.test_dir: Path | None = Path(test_target) if test_target else None
         self.project = DiscProject()
         self.scans: dict[str, Scan] = {}
-        self.media = Media("/dev/sr0")
+        found = drives()
+        self._device = found[0][0] if found else "/dev/sr0"
+        self.media = Media(self._device)
+        self.bus = Bus(lambda: self.media, self._ask_from_bus)
+        self._proposal.connect(self._show_proposal)
+        self._proposal_box: QMessageBox | None = None
         self._busy_jobs = 0  # jobs that lock the window; see _run(hold=True)
         self._burning = False
         self._last_detect = 0.0
@@ -71,6 +118,13 @@ class MainWindow(QMainWindow):
         self._poll.setInterval(4000)
         self._poll.timeout.connect(self._poll_disc)
         self._poll.start()
+        self._run(lambda _p: sweep(), lambda _n: None)
+        if self.settings().value("bus", False, type=bool):
+            self.set_bus(True)
+
+    @staticmethod
+    def settings() -> QSettings:
+        return QSettings("Cate-Tech", "phosphor-burn")
 
     @property
     def busy(self) -> bool:
@@ -98,7 +152,8 @@ class MainWindow(QMainWindow):
         self.btn_grid.setVisible(desktop.needs_entry())
         top.addWidget(self.btn_grid)
         top.addSpacing(16)
-        self.device = QLineEdit("/dev/sr0")
+        self.device = QLineEdit(self._device)
+        self.device.editingFinished.connect(self._device_changed)
         self.device.setFixedWidth(120)
         top.addWidget(QLabel("Drive"))
         top.addWidget(self.device)
@@ -119,6 +174,9 @@ class MainWindow(QMainWindow):
         self.look_combo.currentTextChanged.connect(self.set_look)
         top.addWidget(QLabel("Look"))
         top.addWidget(self.look_combo)
+        self.btn_more = QPushButton("More")
+        self.btn_more.clicked.connect(self._more_menu)
+        top.addWidget(self.btn_more)
         v.addLayout(top)
 
         self.disc_label = QLabel("No disc checked yet")
@@ -165,6 +223,8 @@ class MainWindow(QMainWindow):
         sh.addWidget(self.btn_refresh_places)
         sv.addLayout(sh)
         self.places_list = QListWidget()
+        self.places_list.setWordWrap(True)
+        self.places_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.places_list.itemClicked.connect(self._place_clicked)
         sv.addWidget(self.places_list)
         browse.addWidget(side)
@@ -260,6 +320,10 @@ class MainWindow(QMainWindow):
         self.bar.setFixedWidth(260)
         self.bar.setVisible(False)
         bottom.addWidget(self.bar)
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.setVisible(False)
+        self.btn_cancel.clicked.connect(self.cancel_jobs)
+        bottom.addWidget(self.btn_cancel)
         self.speed_combo = QComboBox()
         self.speed_combo.setToolTip("Slower can record more cleanly. The drive may treat this only as a hint.")
         for sp in SPEEDS:
@@ -273,6 +337,10 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.btn_burn)
         cv.addLayout(bottom)
         v.addWidget(card)
+        self.credit = QLabel(f"Phosphor Burn {__version__}  ·  By {__author__}")
+        self.credit.setObjectName("credit")
+        self.credit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(self.credit)
 
     def _apply_look(self) -> None:
         self.setStyleSheet(stylesheet(self.look))
@@ -391,6 +459,8 @@ class MainWindow(QMainWindow):
         if cap == 0:
             return "warn", "Pick a disc size at the top.", ""
         used = self.used_estimate()
+        if not used:
+            return "warn", "Nothing you added can go on a disc. Remove it and add something else.", ""
         if used > cap:
             return ("warn", f"That is {fmt_bytes(used - cap)} too much for {src}. Remove something "
                     "from the list on the right.", "")
@@ -430,6 +500,7 @@ class MainWindow(QMainWindow):
         self.btn_fix.setEnabled(not self.busy)
         self.btn_burn.setEnabled(bool(self.project.entries) and not self.busy)
         self.btn_burn.setToolTip("" if ok else msg)
+        self.btn_cancel.setVisible(self._can_cancel())
         for bt in (self.btn_add, self.btn_remove, self.btn_clear, self.btn_detect,
                    self.btn_open, self.btn_verify, self.label_edit, self.device):
             bt.setEnabled(not self.busy)
@@ -463,9 +534,12 @@ class MainWindow(QMainWindow):
 
         self._run(lambda _p: eject_disc(dev), done, hold=True)
 
-    def _run(self, fn, on_done, on_progress=None, hold: bool = False) -> Worker:
-        """Run fn off the window thread. hold=True locks the window until this job ends."""
+    def _run(self, fn, on_done, on_progress=None, hold: bool = False, on_failed=None, after=None,
+             long: bool = False) -> Worker:
+        """Run fn off the window thread. hold=True locks the window until this job ends. Everything
+        is connected before the job starts: one that ends at once must not end unheard."""
         w = Worker(fn, self)
+        w.hold, w.long = hold, long
         self._workers.append(w)
         if hold:
             self._busy_jobs += 1
@@ -473,6 +547,12 @@ class MainWindow(QMainWindow):
             w.progress.connect(on_progress)
         w.done.connect(on_done)
         w.failed.connect(self._failed)
+        if on_failed:
+            w.failed.connect(on_failed)
+        if after:
+            w.finished.connect(after)
+        w.cancelled.connect(lambda: self.status.setText("Cancelled. Nothing was written."))
+        w.committed_now.connect(self.refresh)
 
         def finished() -> None:
             if w in self._workers:
@@ -489,6 +569,19 @@ class MainWindow(QMainWindow):
             self.refresh()
         return w
 
+    def _can_cancel(self) -> bool:
+        """Only the long jobs, and only until the disc itself is being written."""
+        return any(w.hold and w.long and not w.committed for w in self._workers)
+
+    def cancel_jobs(self) -> None:
+        if any([w.cancel() for w in self._workers if w.hold]):
+            self.btn_cancel.setVisible(False)
+            self.status.setText("Cancelling…")
+
+    def wait_for_jobs(self, secs: float) -> bool:
+        end = time.monotonic() + secs
+        return all(w.wait(max(1, int((end - time.monotonic()) * 1000))) for w in list(self._workers))
+
     def running_jobs(self) -> int:
         return sum(1 for w in self._workers if w.isRunning())
 
@@ -496,6 +589,9 @@ class MainWindow(QMainWindow):
         self.status.setText(f"Problem: {msg}")
 
     def _show_progress(self, stage: str, done, total) -> None:
+        if stage == "note":
+            self.status.setText(str(done))
+            return
         names = {"hash": "Checksums", "image": "Building disc image", "burn": "Burning",
                  "verify": "Verifying"}
         self.bar.setMaximum(1000)
@@ -507,10 +603,22 @@ class MainWindow(QMainWindow):
             self.label_edit.setText(self.project.label)
             return
         try:
-            self.project.set_label(self.label_edit.text().strip())
+            self.project.set_label(self.label_edit.text().strip().upper())
+            self.label_edit.setText(self.project.label)
         except ProjectError as exc:
             self.label_edit.setText(self.project.label)
             self.status.setText(f"Problem: {exc}")
+
+    def _device_changed(self) -> None:
+        """Another drive was typed or chosen: what is known about the disc is about the old one."""
+        dev = self.device.text().strip()
+        if dev == self._device or self.busy:
+            return
+        self._device = dev
+        self.media, self._detect_error = Media(dev), ""
+        self.disc_label.setText(f"{dev}: not checked yet")
+        self.refresh()
+        self.detect_disc()
 
     def detect_disc(self, auto: bool = False) -> None:
         """Read the disc. A real disc's size is always used for a real burn."""
@@ -524,12 +632,16 @@ class MainWindow(QMainWindow):
 
         def job(_p):
             try:
-                return detect(dev)
+                # Unasked, only look: detect() would pull an open tray shut.
+                return look(dev) if auto else detect(dev)
             except MediaError as exc:
                 return str(exc)
 
         def done(m) -> None:
             self._detecting = False
+            if dev != self.device.text().strip():
+                self.detect_disc(auto=True)  # an answer about the drive chosen before
+                return
             if not auto:
                 self.status.setText("")
             if isinstance(m, str):
@@ -542,8 +654,7 @@ class MainWindow(QMainWindow):
                 self.disc_label.setText(m.describe())
             self.refresh()
 
-        w = self._run(job, done, hold=not auto)
-        w.failed.connect(lambda _m: setattr(self, "_detecting", False))
+        self._run(job, done, hold=not auto, on_failed=lambda _m: setattr(self, "_detecting", False))
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
@@ -607,14 +718,28 @@ class MainWindow(QMainWindow):
             item = QTreeWidgetItem([entry.name, "measuring…", ""])
             item.setData(0, Qt.ItemDataRole.UserRole, entry.name)
             self.disc.addTopLevelItem(item)
-            self._run(lambda _p, e=entry: (e.name, scan_path(e.src, e.name)),
-                      lambda res, it=item: self._scanned(it, res))
+            self._run(lambda _p, e=entry: scan_path(e.src, e.name),
+                      lambda sc, e=entry, it=item: self._scanned(e, it, sc),
+                      on_failed=lambda msg, e=entry, it=item: self._scan_failed(e, it, msg))
         self.refresh()
 
-    def _scanned(self, item: QTreeWidgetItem, res) -> None:
-        name, sc = res
-        if not any(e.name == name for e in self.project.entries):
+    def _on_disc(self, entry: Entry) -> bool:
+        """Still the same item? It may have been removed, or removed and added again, meanwhile."""
+        return any(e is entry for e in self.project.entries)
+
+    def _scan_failed(self, entry: Entry, item: QTreeWidgetItem, msg: str) -> None:
+        """Take it off again: left there unmeasured, it would block Burn for ever."""
+        if not self._on_disc(entry):
             return
+        self.project.remove(entry.name)
+        self.disc.takeTopLevelItem(self.disc.indexOfTopLevelItem(item))
+        self.refresh()
+        self.status.setText(f"Problem: {entry.name} could not be read and was taken off the list: {msg}")
+
+    def _scanned(self, entry: Entry, item: QTreeWidgetItem, sc: Scan) -> None:
+        if not self._on_disc(entry):
+            return
+        name = entry.name
         self.scans[name] = sc
         item.setText(1, fmt_bytes(sc.bytes))
         item.setText(2, str(sc.files))
@@ -702,6 +827,10 @@ class MainWindow(QMainWindow):
                    ("This cannot be undone. " if self.media.write_once else "") +
                    "The data is NOT encrypted.\n"
                    "Anything secret (keys, tokens, .env files) will be readable by anyone with the disc."))
+        if sc.skipped:
+            left = "\n".join(f"  {s}" for s in sc.skipped[:8])
+            more = f"\n  …and {len(sc.skipped) - 8} more" if len(sc.skipped) > 8 else ""
+            text += f"\n\nLEFT OUT, not going on the disc ({len(sc.skipped)}):\n{left}{more}"
         if sc.secrets:
             shown = "\n".join(f"  {s}" for s in sc.secrets[:8])
             more = f"\n  …and {len(sc.secrets) - 8} more" if len(sc.secrets) > 8 else ""
@@ -717,6 +846,18 @@ class MainWindow(QMainWindow):
         # The job works from its own copy, so nothing done in the window can change it.
         project = DiscProject(self.project.label)
         project.entries = list(self.project.entries)
+
+        def make(job, tmp: Path) -> tuple[Path, object]:
+            check_space(tmp, estimate_image_bytes(project.scan()))
+            hashes = hash_project(project, job)
+            img = tmp / "disc.img"
+            info = build_image(project, img, hashes=hashes, progress=job)
+            return img, (info, sorted(hashes))
+
+        self._burn_job(make, project.label)
+
+    def _burn_job(self, make, label: str) -> None:
+        """make(job, folder) gives the image to burn. Everything up to writing can be cancelled."""
         dev = self.device.text().strip()
         test_dir = self.test_dir
         speed = self.speed_combo.currentData()
@@ -724,27 +865,36 @@ class MainWindow(QMainWindow):
         self.bar.setVisible(True)
         self.status.setText("Working…")
 
-        def job(progress):
-            wd = work_dir()
-            tmp = Path(tempfile.mkdtemp(prefix="img-", dir=wd))
-            try:
-                check_space(tmp, estimate_image_bytes(project.scan()))
-                hashes = hash_project(project, progress)
-                img = tmp / "disc.img"
-                info = build_image(project, img, hashes=hashes, progress=progress)
+        def job(j) -> str:
+            with job_folder() as tmp:
+                img, made = make(j, tmp)
                 if test_dir:
                     test_dir.mkdir(parents=True, exist_ok=True)
                     target = test_dir / "test-disc.img"
-                    burn_image(img, f"stdio:{target}", confirmed=True, eject=False, speed=speed, progress=progress)
-                    res = verify_image(target, progress)
+                    burn_image(img, f"stdio:{target}", confirmed=True, eject=False, speed=speed, progress=j)
+                    if made is None:
+                        return f"Test finished. File: {target}"
+                    res = verify_image(target, j)
                     return f"Test finished. {res.summary()}. File: {target}"
                 # Read the disc again now: it may have been swapped since it was last checked.
-                check_fits(img, detect(dev))
-                burn_image(img, dev, confirmed=True, eject=True, speed=speed, progress=progress)
-                return (f"Burned {info.files} files. The disc was ejected. Put it back in the drive, "
-                        "wait for it to spin up, then click Verify disc.")
-            finally:
-                shutil.rmtree(tmp, ignore_errors=True)
+                media = detect(dev)
+                check_fits(img, media)
+                j.commit()  # from here nothing may stop it
+                with keep_awake("Burning a disc. Sleeping now would ruin it.") as awake:
+                    if not awake:
+                        j.progress.emit("note", "This system would not promise to stay awake. "
+                                        "Keep it from sleeping until the burn is done.", 0)
+                    note = burn_image(img, dev, confirmed=True, eject=True, speed=speed, progress=j,
+                                      keep_log=work_dir() / "last-burn.log")
+                size = img.stat().st_size
+                if made is not None:
+                    info, files = made
+                    with contextlib.suppress(OSError, ValueError):  # the disc matters, the list is a bonus
+                        catalog.record_burn(info.disc_id, label, media.media_type, speed, size, files)
+                    return (f"Burned {info.files} files. The disc was ejected. Put it back in the drive, "
+                            "wait for it to spin up, then click Verify disc."
+                            + (f" {note}" if note else ""))
+                return f"Burned {label}. The disc was ejected." + (f" {note}" if note else "")
 
         def done(msg: str) -> None:
             if not test_dir:
@@ -753,8 +903,210 @@ class MainWindow(QMainWindow):
             self.status.setText(msg)
             self.refresh()
 
-        w = self._run(job, done, self._show_progress, hold=True)
-        w.finished.connect(lambda: setattr(self, "_burning", False))
+        self._long(job, done, lambda: setattr(self, "_burning", False))
+
+    def _long(self, job, done, after=None) -> Worker:
+        """A job that locks the window, shows progress, and can be cancelled until it commits."""
+        return self._run(job, done, self._show_progress, hold=True, after=after, long=True)
+
+    # --- images -------------------------------------------------------------------------------
+
+    def save_image(self) -> None:
+        """Build the disc image into a file instead of onto a disc."""
+        if self._locked():
+            return
+        if not self.project.entries or len(self.scans) < len(self.project.entries) or not self.used_estimate():
+            self.status.setText("Add files to the disc first, and wait until they are measured.")
+            return
+        name, _ = QFileDialog.getSaveFileName(self, "Save the disc as an image file",
+                                              str(Path.home() / f"{self.project.label}.iso"), "Disc image (*.iso)")
+        if name:
+            self._save_image_to(Path(name))
+
+    def _save_image_to(self, out: Path) -> None:
+        project = DiscProject(self.project.label)
+        project.entries = list(self.project.entries)
+        self.bar.setVisible(True)
+        self.status.setText("Working…")
+
+        def job(j) -> str:
+            check_space(out.parent, estimate_image_bytes(project.scan()))
+            info = build_image(project, out, hashes=hash_project(project, j), progress=j)
+            return f"Saved {out} ({fmt_bytes(info.bytes)}). Burn it any time with More, Burn an image file."
+
+        self._long(job, self.status.setText)
+
+    def pick_image(self) -> None:
+        if self._locked():
+            return
+        name, _ = QFileDialog.getOpenFileName(self, "Burn an image file", str(Path.home()),
+                                              "Disc images (*.iso *.img *.udf);;All files (*)")
+        if name:
+            self.burn_image_file(Path(name))
+
+    def burn_image_file(self, img: Path) -> None:
+        if self._locked():
+            return
+        try:
+            size = img.stat().st_size
+            if not img.is_file() or not size:
+                raise BurnError("that is not a disc image")
+            if not self.test_dir:
+                if self._detect_error:
+                    raise BurnError(self._detect_error)
+                check_fits(img, self.media)
+        except (OSError, BurnError) as exc:
+            self.status.setText(f"Problem: {img.name}: {getattr(exc, 'strerror', None) or exc}")
+            return
+        speed = self.speed_combo.currentData()
+        where = "a test file (no disc is touched)" if self.test_dir else f"the disc in {self.device.text().strip()}"
+        once = bool(self.media.write_once and not self.test_dir)
+        text = (f"Write the image {img.name} ({fmt_bytes(size)}) to {where}, exactly as it is.\n"
+                + ("" if self.test_dir else f"Disc: {self.media.media_type}"
+                   f"{' (WRITE-ONCE, permanent)' if once else ' (rewritable)'}.\n")
+                + f"Burn speed: {'the drive decides' if speed == 'auto' else speed[:-1] + 'x'}.\n\n"
+                "Phosphor Burn does not look inside an image. Verify disc only works on discs that carry a "
+                "SHA256SUMS list, as every image saved by Phosphor Burn does.")
+        if not self.confirm_burn(text, once):
+            self.status.setText("Cancelled. Nothing was written.")
+            return
+        self._burn_job(lambda _j, _tmp: (img, None), img.name)
+
+    def receive(self, paths: list[str]) -> None:
+        """Files from another app, the command line, or "Open with". Nothing is burned."""
+        if len(paths) == 1 and paths[0].lower().endswith(IMAGE_TYPES) and Path(paths[0]).is_file():
+            box, as_image = self.build_image_question(paths[0])
+            box.exec()
+            if box.clickedButton() is as_image:
+                self._when_disc_known(lambda: self.burn_image_file(Path(paths[0])))
+                return
+            if box.standardButton(box.clickedButton()) == QMessageBox.StandardButton.Cancel:
+                return
+        self.add_paths(paths)
+
+    def _when_disc_known(self, fn) -> None:
+        if self._detecting:
+            QTimer.singleShot(200, lambda: self._when_disc_known(fn))
+        else:
+            fn()
+
+    def build_image_question(self, path: str) -> tuple[QMessageBox, QPushButton]:
+        box = QMessageBox(self)
+        box.setWindowTitle("A disc image")
+        box.setText(f"{Path(path).name} is a disc image. What should happen with it?")
+        as_image = box.addButton("Burn it as the disc", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Add it as a file", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        return box, as_image
+
+    # --- the More menu ------------------------------------------------------------------------
+
+    def _more_menu(self) -> None:
+        self.build_more_menu().exec(self.btn_more.mapToGlobal(self.btn_more.rect().bottomLeft()))
+
+    def build_more_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        free = not self.busy
+        for text, fn in (("Save the disc as an image file…", self.save_image),
+                         ("Burn an image file…", self.pick_image)):
+            act = menu.addAction(text)
+            act.setEnabled(free)
+            act.triggered.connect(fn)
+        menu.addSeparator()
+        menu.addAction("My discs…").triggered.connect(self.show_discs)
+        found = drives()
+        if len(found) > 1:
+            sub = menu.addMenu("Drive")
+            sub.setEnabled(free)
+            for dev, name in found:
+                act = sub.addAction(f"{dev}  {name}".strip())
+                act.setCheckable(True)
+                act.setChecked(dev == self.device.text().strip())
+                act.triggered.connect(lambda _c=False, d=dev: (self.device.setText(d), self._device_changed()))
+        menu.addSeparator()
+        link = menu.addAction("Let Phosphor suggest files")
+        link.setCheckable(True)
+        link.setChecked(self.bus.running)
+        link.setToolTip("A local model can ask what fits, find a file on your discs and suggest what to burn.\n"
+                        "You approve every suggestion. It can never start a burn. Off by default.")
+        link.toggled.connect(self.set_bus)
+        menu.addAction("Check for updates").triggered.connect(self.check_updates)
+        return menu
+
+    def show_discs(self) -> None:
+        DiscsDialog(self).exec()
+
+    def check_updates(self) -> None:
+        kind = howinstalled.kind()
+        if kind != "rpm":
+            self.status.setText(howinstalled.HOW[kind])
+            return
+        self.status.setText("Asking the Phosphor repository…")
+
+        def done(new) -> None:
+            if not new:
+                self.status.setText(f"{__version__} is the newest version.")
+                return
+            self.status.setText(f"{new} is ready. {howinstalled.HOW['rpm']}")
+            if not self.busy:
+                howinstalled.open_software()
+
+        self._run(lambda _p: howinstalled.newer_rpm(), done)
+
+    # --- the Phosphor bus ---------------------------------------------------------------------
+
+    def set_bus(self, on: bool) -> None:
+        if on:
+            why = self.bus.start()
+            if why:
+                self.status.setText(f"Problem: Phosphor can't connect: {why}")
+                return
+        else:
+            self.bus.stop()
+        self.settings().setValue("bus", on)
+
+    def _ask_from_bus(self, paths: list[str], reason: str) -> str:
+        """Runs in the bus's thread: hand the question to the window and wait for the person."""
+        ask = {"paths": paths, "reason": reason, "answer": "no answer", "ready": threading.Event()}
+        self._proposal.emit(ask)
+        ask["ready"].wait(600)
+        return ask["answer"]
+
+    def build_proposal(self, ask: dict) -> tuple[QMessageBox, QPushButton]:
+        shown = "\n".join(f"  {p}" for p in ask["paths"][:12])
+        more = f"\n  …and {len(ask['paths']) - 12} more" if len(ask["paths"]) > 12 else ""
+        box = QMessageBox(self)
+        box.setTextFormat(Qt.TextFormat.PlainText)  # the text comes from outside
+        box.setWindowTitle("Phosphor suggests files for the disc")
+        box.setText("Phosphor suggests adding this to the disc list:\n\n" + shown + more
+                    + (f"\n\nIts reason: {ask['reason']}" if ask["reason"] else "")
+                    + "\n\nNothing is burned. You still press Burn yourself.")
+        yes = box.addButton("Add to the disc", QMessageBox.ButtonRole.AcceptRole)
+        no = box.addButton("Dismiss", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        return box, yes
+
+    def _show_proposal(self, ask: dict) -> None:
+        if self.busy or self._proposal_box is not None:
+            ask["answer"] = "Phosphor Burn is busy, try again later"
+            ask["ready"].set()
+            return
+        box, yes = self.build_proposal(ask)
+        self._proposal_box = box
+
+        def answered(_code) -> None:
+            self._proposal_box = None
+            if box.clickedButton() is yes and not self.busy:
+                self.add_paths(ask["paths"])
+                ask["answer"] = "added to the disc list; the person decides about burning"
+            else:
+                ask["answer"] = "dismissed"
+            ask["ready"].set()
+            box.deleteLater()
+
+        box.finished.connect(answered)
+        box.open()  # does not stop the rest of the window from running
 
     def add_to_app_grid(self) -> None:
         try:
@@ -767,8 +1119,11 @@ class MainWindow(QMainWindow):
                             "start it once from its new place and add it again.")
 
     def closeEvent(self, event) -> None:
-        """Closing mid-burn would leave xorriso writing with nobody watching, so it is refused."""
-        if self._burning:
+        """Closing mid-burn would leave xorriso writing with nobody watching, so it is refused.
+        Any other job (checksums, building the image, a check) is simply cancelled."""
+        for w in list(self._workers):
+            w.cancel()
+        if self._burning and any(w.committed for w in self._workers):
             QMessageBox.warning(self, "A burn is running",
                                 "Phosphor Burn is writing a disc. Closing now could ruin it.\n\n"
                                 "Wait until the burn finishes, then close.")
@@ -782,15 +1137,17 @@ class MainWindow(QMainWindow):
         self.status.setText("Verifying the disc…")
 
         def done(res) -> None:
+            with contextlib.suppress(OSError, ValueError):
+                catalog.record_check(res.disc_id, res.ok, res.bad, res.label, res.files)
             self.status.setText(f"Disc check ({res.fstype or 'unknown filesystem'}): {res.summary()}")
 
-        self._run(lambda p: verify_device(dev, p), done, self._show_progress, hold=True)
+        self._long(lambda j: verify_device(dev, j), done)
 
     def open_disc(self) -> None:
         dev = self.device.text().strip()
 
         def done(res) -> None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(res[0])))
-            self.status.setText(f"Opened {res[0]} ({res[1]}). The disc is read-only.")
+            self.status.setText(f"Opened {res[0]}. The disc is read-only.")
 
         self._run(lambda _p: mount_for_verify(dev), done, hold=True)

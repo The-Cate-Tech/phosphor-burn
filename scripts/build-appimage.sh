@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Dennis Godowsky
-# Build Phosphor Burn as one AppImage: its own Python, Qt and Phosphor Burn in a single file
-# that runs on x86_64 Linux with glibc 2.34 or newer, without installing anything.
+# Build Phosphor Burn as one AppImage, and the same files as a portable tarball: its own Python, Qt
+# and Phosphor Burn, for x86_64 Linux with glibc 2.34 or newer, without installing anything. The
+# .rpm, .deb and Arch package are made from that tarball by scripts/build-packages.sh (D25).
 #
 #   scripts/build-appimage.sh [OUTPUT_FOLDER]      (default: dist/ in the source folder)
 #
 # Everything that goes in is pinned and checked (D23):
 #   CPython        python-build-standalone release PBS_RELEASE below, by SHA-256
-#   PySide6, shiboken6, pycdlib   packaging/appimage-requirements.txt, by SHA-256 (pip --require-hashes)
+#   PySide6, shiboken6, pycdlib, jeepney   packaging/appimage-requirements.txt, by SHA-256 (pip --require-hashes)
 #   Qt's notices   Qt's own source at QT_VERSION, which must match the PySide6 that was installed
 # Not inside: xorriso, udisks, lsblk and eject. Those talk to the drive, belong to the system,
 # and every distro packages them (D21).
@@ -43,6 +44,7 @@ PBS_SHA_FULL="92d5f5b5020b6e55685ed5893cd5d8701ee948a4da940cfaac7f9532214dd861"
 QT_VERSION="6.12.1"
 ARCH="x86_64"
 NAME="Phosphor-Burn"
+ID="io.github.the_cate_tech.PhosphorBurn"
 PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/$PBS_RELEASE"
 PBS_BASE="cpython-$PY_FULL+$PBS_RELEASE-$ARCH-unknown-linux-gnu"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
@@ -71,7 +73,7 @@ PYBIN="$APPDIR/usr/python/bin/python3"
 rm -f "$APPDIR/usr/python/lib/python$PY/EXTERNALLY-MANAGED"
 "$PYBIN" -I -c "import sys; assert sys.version.startswith('$PY_FULL'), sys.version"
 
-say "PySide6, pycdlib and Phosphor Burn (pinned, hash-checked)"
+say "PySide6, pycdlib, jeepney and Phosphor Burn (pinned, hash-checked)"
 export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
 "$PYBIN" -I -m pip install --quiet --no-cache-dir --only-binary=:all: --require-hashes \
     -r "$SRC/packaging/appimage-requirements.txt"
@@ -105,7 +107,9 @@ fi
 say "Removing what the app never loads"
 python3 "$SRC/scripts/appimage_trim.py" "$APPDIR"
 find "$APPDIR/usr/python" -name __pycache__ -prune -exec rm -rf {} +
-"$PYBIN" -I -m compileall -q -j 0 "$APPDIR/usr/python/lib/python$PY" >/dev/null 2>&1 || true
+# unchecked-hash: the files are read-only once installed, so Python must never want to redo these.
+"$PYBIN" -I -m compileall -q -j 0 --invalidation-mode unchecked-hash -s "$APPDIR/usr" -p /phosphor-burn \
+    "$APPDIR/usr/python/lib/python$PY" >/dev/null 2>&1 || true
 
 say "Qt's attributions at $QT_VERSION"
 QTS="${QT_SRC_DIR:-$WORK/qt}"
@@ -132,15 +136,19 @@ PBS_RELEASE="$PBS_RELEASE" python3 "$SRC/scripts/appimage_notices.py" "$APPDIR" 
 SOURCES="$WORK/$NAME-$VERSION-sources"
 mkdir -p "$SOURCES"
 cat > "$DOC/SOURCES.txt" <<EOF
-Phosphor Burn $VERSION: where the source of everything in this AppImage is.
+Phosphor Burn $VERSION: where the source of everything in this AppImage, RPM, .deb,
+Arch package and tarball is.
 
 Phosphor Burn (GPL-3.0-or-later)
   Phosphor-Burn-$VERSION-source.tar.gz in Phosphor-Burn-$VERSION-sources.tar, published with
-  this AppImage at https://github.com/The-Cate-Tech/phosphor-burn/releases/tag/v$VERSION
+  it at https://github.com/The-Cate-Tech/phosphor-burn/releases/tag/v$VERSION
   and in git at https://github.com/The-Cate-Tech/phosphor-burn (tag v$VERSION)
 
 pycdlib 1.23.0 (LGPL-2.1-only)
   pycdlib-1.23.0.tar.gz in the same sources archive, and https://pypi.org/project/pycdlib/1.23.0/
+
+jeepney 0.9.0 (MIT)
+  https://pypi.org/project/jeepney/0.9.0/
 
 Qt $QT_VERSION (LGPL-3.0-only): the qtbase and qtsvg modules
   https://download.qt.io/archive/qt/${QT_VERSION%.*}/$QT_VERSION/submodules/
@@ -189,19 +197,19 @@ unset PYTHONHOME PYTHONPATH PYTHONSTARTUP
 exec "$HERE/usr/python/bin/python3" -I -m phosphor_burn "$@"
 EOF
 chmod 755 "$APPDIR/AppRun"
-sed -e "s|^Exec=.*|Exec=phosphor-burn|" "$SRC/data/phosphor-burn.desktop" > "$APPDIR/phosphor-burn.desktop"
-grep -q '^X-AppImage-Version=' "$APPDIR/phosphor-burn.desktop" \
-    || echo "X-AppImage-Version=$VERSION" >> "$APPDIR/phosphor-burn.desktop"
-cp "$SRC/data/phosphor-burn-256.png" "$APPDIR/phosphor-burn.png"
-ln -s phosphor-burn.png "$APPDIR/.DirIcon"
+cp "$SRC/data/$ID.desktop" "$APPDIR/$ID.desktop"
+echo "X-AppImage-Version=$VERSION" >> "$APPDIR/$ID.desktop"
+cp "$SRC/data/phosphor-burn-256.png" "$APPDIR/$ID.png"
+ln -s "$ID.png" "$APPDIR/.DirIcon"
 # The full icon set and menu entry inside the AppImage, where AppImage managers (Gear Lever,
 # AppImageLauncher) look for them. The in-between sizes are drawn from the SVG by the AppImage's
 # own Qt, so every size is the same design (D24).
 HI="$APPDIR/usr/share/icons/hicolor"
 mkdir -p "$HI/scalable/apps" "$APPDIR/usr/share/applications"
-cp "$SRC/data/phosphor-burn.svg" "$HI/scalable/apps/phosphor-burn.svg"
-cp "$APPDIR/phosphor-burn.desktop" "$APPDIR/usr/share/applications/phosphor-burn.desktop"
-QT_QPA_PLATFORM=offscreen "$APPDIR/usr/python/bin/python3" -I - "$SRC/data" "$HI" <<'PYEOF' 2>&1 | grep -v "^QStandardPaths"
+cp "$SRC/data/phosphor-burn.svg" "$HI/scalable/apps/$ID.svg"
+install -Dm644 "$SRC/data/$ID.metainfo.xml" "$APPDIR/usr/share/metainfo/$ID.metainfo.xml"
+cp "$APPDIR/$ID.desktop" "$APPDIR/usr/share/applications/$ID.desktop"
+QT_QPA_PLATFORM=offscreen "$APPDIR/usr/python/bin/python3" -I - "$SRC/data" "$HI" "$ID" <<'PYEOF' 2>&1 | grep -v "^QStandardPaths"
 import shutil, sys
 from pathlib import Path
 from PySide6.QtCore import Qt
@@ -212,7 +220,7 @@ data, hi = Path(sys.argv[1]), Path(sys.argv[2])
 icon = QIcon(str(data / "phosphor-burn.svg"))
 assert not icon.isNull(), "the SVG icon could not be read"
 for n in (16, 22, 24, 32, 48, 64, 128, 256, 512):
-    out = hi / f"{n}x{n}" / "apps" / "phosphor-burn.png"
+    out = hi / f"{n}x{n}" / "apps" / f"{sys.argv[3]}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     if n in (48, 256) and (data / f"phosphor-burn-{n}.png").is_file():
         shutil.copyfile(data / f"phosphor-burn-{n}.png", out)  # the hand-made sizes
@@ -228,18 +236,18 @@ for n in (16, 22, 24, 32, 48, 64, 128, 256, 512):
 print("icons: " + " ".join(sorted(d.name for d in hi.iterdir())))
 PYEOF
 
-say "Does the trimmed copy still start?"
+say "Does the trimmed copy still work?"
 "$APPDIR/AppRun" --version
-QT_QPA_PLATFORM=offscreen "$APPDIR/usr/python/bin/python3" -I -c '
-import sys
-from PySide6.QtWidgets import QApplication
-from PySide6.QtGui import QIcon
-app = QApplication(sys.argv[:1])
-from phosphor_burn.ui.window import MainWindow, DATA_DIR
-w = MainWindow(); w._poll.stop(); w.show(); app.processEvents()
-assert not QIcon(str(DATA_DIR / "phosphor-burn.svg")).isNull(), "SVG icon support is missing"
-print("window and SVG icon: ok")
-' 2>&1 | grep -v "^QStandardPaths"
+"$APPDIR/AppRun" --selftest
+
+say "Portable tarball"
+PORT="$WORK/port/phosphor-burn"
+mkdir -p "$PORT"
+tar cf - -C "$APPDIR" --exclude=./.DirIcon --exclude=./AppRun . | tar xf - -C "$PORT"
+# The folder's launcher says which package it is in, so "Check for updates" gives the right answer.
+sed 's|^exec |export PHOSPHOR_PACKAGE="${PHOSPHOR_PACKAGE:-tarball}"\nexec |' "$APPDIR/AppRun" > "$PORT/phosphor-burn"
+chmod 755 "$PORT/phosphor-burn"
+tar czf "$OUT/phosphor-burn-$VERSION-$ARCH.tar.gz" --owner=0 --group=0 -C "$WORK/port" phosphor-burn
 
 say "Packing"
 if [ -n "${APPIMAGETOOL:-}" ]; then

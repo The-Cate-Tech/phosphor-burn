@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+# Maintainer: Dennis Godowsky <328848235+The-Cate-Tech@users.noreply.github.com>
+#
+# The release's portable tarball, installed under /usr/lib/phosphor-burn (D25). Each release attaches
+# this file with the version and checksum filled in.
+pkgname=phosphor-burn-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Archive files to Blu-ray and M-DISC"
+arch=('x86_64')
+url="https://github.com/The-Cate-Tech/phosphor-burn"
+license=('GPL-3.0-or-later' 'LGPL-3.0-only' 'LGPL-2.1-only' 'PSF-2.0' 'MIT')
+depends=('libisoburn' 'udisks2' 'util-linux' 'libglvnd' 'fontconfig' 'freetype2' 'glib2' 'dbus' 'wayland'
+         'libxkbcommon' 'libxkbcommon-x11' 'xcb-util-cursor' 'xcb-util-image' 'xcb-util-keysyms'
+         'xcb-util-renderutil' 'xcb-util-wm' 'hicolor-icon-theme')
+provides=('phosphor-burn')
+conflicts=('phosphor-burn')
+options=('!strip' '!debug')
+source=("https://github.com/The-Cate-Tech/phosphor-burn/releases/download/v${pkgver}/phosphor-burn-${pkgver}-x86_64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+    local id=io.github.the_cate_tech.PhosphorBurn lib="$pkgdir/usr/lib/phosphor-burn"
+    install -d "$lib" "$pkgdir/usr/bin" "$pkgdir/usr/share"
+    cp -r phosphor-burn/usr/share/{icons,applications,metainfo} "$pkgdir/usr/share/"
+    sed -i '/^X-AppImage/d' "$pkgdir/usr/share/applications/$id.desktop"
+    tar cf - -C phosphor-burn --exclude="./$id.desktop" --exclude="./$id.png" --exclude=./usr/share/icons \
+        --exclude=./usr/share/applications --exclude=./usr/share/metainfo . | tar xf - -C "$lib"
+    printf '#!/bin/sh\nexport PHOSPHOR_PACKAGE=arch\nexec /usr/lib/phosphor-burn/phosphor-burn "$@"\n' > "$pkgdir/usr/bin/phosphor-burn"
+    chmod 755 "$pkgdir/usr/bin/phosphor-burn"
+    install -Dm644 "$lib/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

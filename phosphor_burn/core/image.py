@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,7 @@ class ImageInfo:
     bytes: int
     files: int
     dirs: int
+    disc_id: str = ""  # SHA-256 of the checksum list; see catalog.py
 
 
 class _LazyFile:
@@ -142,6 +144,8 @@ def check_space(dest_dir: Path, needed: int) -> None:
 def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, str] | None = None,
                 progress: ProgressFn = no_progress) -> ImageInfo:
     out_path = Path(out_path)
+    # Built beside its final name, so a failure can never delete or damage a file already there.
+    part = out_path.with_name(out_path.name + ".part")
     if not project.entries:
         raise ImageError("nothing to burn: the disc is empty")
     skipped: list[str] = []
@@ -182,7 +186,7 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
         def cb(done: int, total: int, _opaque) -> None:
             progress("image", done, total)
 
-        iso.write(str(out_path), progress_cb=cb)
+        iso.write(str(part), progress_cb=cb)
         # What went into the image must be exactly what the checksum list says (D22).
         if len(lazy) != len(hashes):
             raise ImageError("some files disappeared after the checksums were taken. Try again "
@@ -192,11 +196,13 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
             if got is not None and got != hashes[rel]:
                 raise ImageError(f"{lf.path} changed while the disc image was being made. Wait "
                                  "until nothing is writing to it, then try again.")
+        os.replace(part, out_path)
         ok = True
     except pycdlib.pycdlibexception.PyCdlibException as exc:
         raise ImageError(f"could not build the image: {exc}") from exc
     except OSError as exc:
-        raise ImageError(f"could not build the image: {exc.strerror or exc}") from exc
+        where = f" ({exc.filename})" if exc.filename else ""
+        raise ImageError(f"could not build the image: {exc.strerror or exc}{where}") from exc
     finally:
         for _rel, lf in lazy:
             lf.close()
@@ -204,8 +210,9 @@ def build_image(project: DiscProject, out_path: Path | str, hashes: dict[str, st
             iso.close()
         if not ok:
             with contextlib.suppress(OSError):
-                out_path.unlink()  # never leave a half-built image that looks usable
-    return ImageInfo(out_path, out_path.stat().st_size, n_files, n_dirs)
+                part.unlink()  # never leave a half-built image that looks usable
+    return ImageInfo(out_path, out_path.stat().st_size, n_files, n_dirs,
+                     hashlib.sha256(manifest).hexdigest())
 
 
 __all__ = [

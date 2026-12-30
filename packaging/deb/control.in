@@ -1,0 +1,16 @@
+Package: phosphor-burn
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Dennis Godowsky <328848235+The-Cate-Tech@users.noreply.github.com>
+Depends: xorriso, eject, udisks2, util-linux, libc6 (>= 2.34), libstdc++6, libegl1, libgl1, libfontconfig1, libfreetype6, libglib2.0-0t64 | libglib2.0-0, libxkbcommon0, libdbus-1-3, zlib1g, libzstd1, libx11-6, libx11-xcb1, libxcb1, libxcb-glx0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-render0, libxcb-shape0, libxcb-shm0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1
+Section: utils
+Priority: optional
+Homepage: https://github.com/The-Cate-Tech/phosphor-burn
+Installed-Size: @SIZE@
+Description: Archive files to Blu-ray and M-DISC
+ Drag files onto the disc, see how much of it they take, and press Burn.
+ Afterwards Phosphor Burn reads the disc back and checks every file against
+ the checksum list stored on the disc itself.
+ .
+ Data discs only. No account, no telemetry, no network code. It brings its own
+ Python and Qt under /usr/lib/phosphor-burn.

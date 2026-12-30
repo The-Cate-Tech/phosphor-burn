@@ -19,9 +19,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -36,6 +36,9 @@ jobs:
           python -m venv /tmp/t
           /tmp/t/bin/pip install -q -e ".[dev]"
           QT_QPA_PLATFORM=offscreen /tmp/t/bin/python -m pytest -q
+
+      - name: It works with no network at all
+        run: unshare -rn /tmp/t/bin/python -m phosphor_burn --selftest
 
       - name: Shell scripts
         run: shellcheck -S warning scripts/*.sh

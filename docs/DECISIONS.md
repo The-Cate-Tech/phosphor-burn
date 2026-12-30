@@ -222,6 +222,14 @@ first disc), and 6x looks safe on this drive and media. 4x stays the default: it
 with the most margin, and one good disc at 6x is not enough to move it.
 
 
+Update, 2026-12-22: the author reports that every speed setting has now burned a 50 GB M-DISC
+successfully, at least once each and several times at 6x, on the same machine and drive. So speed was
+not the cause by itself: the failed first disc was most likely a bad disc or a one-off. That can't be
+proven now. The other speeds have few discs behind them, and all were read by the drive that wrote
+them. 4x stays the default because a slower burn costs only time and an M-DISC can't be redone, not
+because faster is known to fail. The README no longer says that full speed fails.
+
+
 ## D19. Burn always says why it can't go, and offers the fix
 
 Status: decided. Recorded 2026-12-11, after the first real use.
@@ -304,7 +312,7 @@ for updates. That keeps it from contacting anything on the internet, which matte
 that handles people's private files. A fixed link, `releases/latest/download/Phosphor-Burn-x86_64.AppImage`,
 always gives the newest.
 
-Built by GitHub Actions from each version tag (`.github/workflows/appimage.yml`). The workflow
+Built by GitHub Actions from each version tag (`.github/workflows/release.yml`, called `appimage.yml` before 0.2.0). The workflow
 refuses a tag that does not match `__version__`, and tests the AppImage it built (build an
 image, burn it to a file, verify) before publishing. Tested by hand on clean Debian 13 and Arch
 containers: the window starts, and a burn to a file verifies.
@@ -418,3 +426,77 @@ Decided:
 - The `Exec=` line is quoted the way the Desktop Entry spec says (double quotes, with `"` `` ` ``
   `$` `\` escaped and `%` doubled), so a download path with spaces or odd characters still
   launches. Checked with `desktop-file-validate`.
+
+## D25. One build, wrapped for every system
+
+0.2.0 ships an RPM, a .deb, an Arch PKGBUILD, a portable tarball, an AppImage and a Flatpak. The
+suite's rule makes the RPM the main one: it must install on Rocky or RHEL 10 with only BaseOS,
+AppStream and the Phosphor repository.
+
+- **One bundle.** `build-appimage.sh` makes a self-contained folder (its own Python and Qt, pinned by
+  SHA-256) and packs it as the AppImage and the tarball. `build-packages.sh` wraps that same tarball
+  as the RPM, .deb and PKGBUILD. One thing is tested, and the licence notices are written once.
+- **Why not the distro's Python and Qt?** PySide6 for EL 10 is only in EPEL, which the rule excludes.
+  The price: a security fix in Qt or Python needs a new release from us. The package is about 64 MB.
+- **xorriso, udisks2 and util-linux stay the system's** (D21); the packages require them.
+- **The Flatpak** can't use the system's xorriso, so it builds GNU xorriso itself. It needs every
+  device and all files, because Flatpak has no "disc drive only" permission and any file may go on a
+  disc. So its sandbox protects little, and the README says that. It has no network permission. It is
+  for this project's own releases. It was written with AI help, so D20 still rules out Flathub.
+- **Names.** Everything that lands in system folders uses the app ID
+  `io.github.the_cate_tech.PhosphorBurn`. 0.1.x used `phosphor-burn`; adding the AppImage to the app
+  grid, or running `dev-install.sh`, removes the old entry so there are never two.
+- **Built on GitHub**, not with the suite's `phosphor-release` (D23). The RPM is built in a Rocky 10
+  container there.
+
+## D26. Once the disc is being written, nothing we do may stop it
+
+A disc that can be written once doesn't forgive a program that dies half-way. Found while testing 0.2.0:
+
+- **xorriso was tied to the app by a pipe.** If the window crashed, or a terminal was closed or got
+  Ctrl+C, xorriso ended at its next progress line. If showing progress failed, the pipe filled up and
+  the burn stalled for ever. It now runs in its own session and writes to a file that the app reads.
+  Tests kill the app in three ways and check that the burner still finishes.
+- **The computer could go to sleep.** The app now holds systemd-logind locks against sleep, idle and
+  shutdown while it burns. If the system refuses, it says so and burns anyway. A power cut, or a forced
+  shutdown by an administrator, can't be prevented.
+- **The tray closed by itself.** xorriso pulls an open tray shut to look at the disc, and the window
+  looked every four seconds, so a tray could close moments after a burn opened it. The kernel is asked
+  first now. Only *Check disc* and starting a burn may move the tray.
+- **Cancel** works during checksums and image building and during Verify. It disappears when writing starts.
+- **A failure after writing** (the tray doesn't open) is reported as that, not as a failed burn.
+
+## D27. The Phosphor bus: a model may ask and suggest
+
+The suite's bus, as in Phosphor Date and Convert: JSON lines over a private socket file, off until
+switched on in *More*. Four tools: what is in the drive, does this fit, which disc is this file on,
+and suggest files. This is D4 made real: there is no tool that starts, confirms or prepares a burn,
+and a test checks the list. A suggestion opens a question, and yes only adds files to the list.
+Suggested paths are resolved first, must be in the home folder or on a mounted drive, and are refused
+if they look like keys or passwords. `drive_info` answers from what the window last saw, so a model
+can never disturb a drive that is burning. See [BUS.md](BUS.md).
+
+## D28. My discs: a list that stays here
+
+After a burn, and after every Verify, the app notes the disc's label, date, file names and the result
+in `~/.local/share/phosphor-burn/discs`, one file per disc, readable only by you. It answers "which
+disc is it on?" and "when did I last check it?" with no disc in the drive.
+
+- A disc is recognised by the SHA-256 of its own `SHA256SUMS`, so nothing extra is written to it, and
+  discs burned before 0.2.0 or on another computer join when they are verified.
+- File names can be private. They stay on this computer, and *Forget this disc* removes an entry.
+- Losing the list loses nothing on the discs.
+
+## D29. One new dependency: jeepney
+
+Keeping the computer awake, and mounting from inside the Flatpak, mean talking D-Bus. Options: run
+`systemd-inhibit` and `gdbus` as programs (not in the Flatpak runtime in a usable form, since a lock
+lasts only as long as its connection), use QtDBus (another Qt module), or jeepney (pure Python, MIT,
+no dependencies, already in Phosphor Lin2Win). jeepney won.
+
+## D30. Files can arrive from other apps
+
+`phosphor-burn FILE...` opens the window with those files on the list, and the menu entry accepts
+files, so a file manager or another Phosphor app can hand over with one command. A single disc image
+is asked about: burn it as the disc, or add it as a file. Nothing is burned without the usual question.
+What connects to what is in [CONNECTIONS.md](CONNECTIONS.md).

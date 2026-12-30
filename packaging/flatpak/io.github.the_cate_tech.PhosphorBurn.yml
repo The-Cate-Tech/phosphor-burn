@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+#
+# Phosphor Burn as a Flatpak (D25), for the project's own releases. Written with AI assistance, so it
+# must not be submitted to Flathub as it is (D20). Build it with scripts/build-flatpak.sh, which also
+# puts the licence notices for Qt and the rest in build-notices/.
+# Every input is pinned by SHA-256, the wheels with the same pins as appimage-requirements.txt.
+app-id: io.github.the_cate_tech.PhosphorBurn
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: phosphor-burn
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # The burner itself. Flatpak has no permission for just the disc drive: it is all devices or none.
+  - --device=all
+  # The left side is a file browser, and any file may go on a disc.
+  - --filesystem=host
+  # Mounting drives and discs, and asking the system to stay awake during a burn
+  - --system-talk-name=org.freedesktop.UDisks2
+  - --system-talk-name=org.freedesktop.login1
+  # No network permission: Phosphor Burn has no network code.
+modules:
+  - name: xorriso
+    buildsystem: autotools
+    config-opts:
+      - --disable-libreadline
+      - --disable-launch-frontend
+    post-install:
+      - install -Dm644 -t /app/share/licenses/xorriso COPYING COPYRIGHT
+    cleanup:
+      - /bin/osirrox
+      - /bin/xorrecord
+      - /bin/xorriso-tcltk
+      - /bin/xorriso-dd-target
+      - /bin/xorrisofs
+      - /share/man
+      - /share/info
+    sources:
+      - type: archive
+        url: https://ftp.gnu.org/gnu/xorriso/xorriso-1.5.8.pl02.tar.gz
+        sha256: b1455ecafbf0692ddafe1d71002a96f2ce2d77f4deae602678261ce033f97bc8
+
+  - name: python-deps
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-build-isolation --find-links="file://${PWD}" --prefix=${FLATPAK_DEST} PySide6-Essentials shiboken6 pycdlib jeepney
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/84/58/7ecca315073e1ef37bacc1d5afcf005cb91a9ca1c98224d17cfd7bb252f4/pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl
+        sha256: a00502f8690532b30eb5a40fc2b9268cb43448c668030812f29b542c09f5cec2
+      - type: file
+        url: https://files.pythonhosted.org/packages/09/5d/9312919bf4b9697d55eab81345e7e549e0d45f0414452ef7624782f5721e/shiboken6-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl
+        sha256: d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03
+      - type: file
+        url: https://files.pythonhosted.org/packages/6a/38/0cf20ad9d8371f5a73ebe63891ea3bff92ca9b56948bd686d4ea7c55a5e5/pycdlib-1.23.0-py3-none-any.whl
+        sha256: c45d8b18b49a9845e1548c697441632dbd87b29f20ecee819837577f11724a77
+      - type: file
+        url: https://files.pythonhosted.org/packages/b2/a3/e137168c9c44d18eff0376253da9f1e9234d0239e0ee230d2fee6cea8e55/jeepney-0.9.0-py3-none-any.whl
+        sha256: 97e5714520c16fc0a45695e5365a2e11b81ea79bba796e26f9f1d178cb182683
+
+  - name: phosphor-burn
+    buildsystem: simple
+    build-commands:
+      # Copied in rather than pip-installed: the runtime's setuptools is older than the
+      # pyproject.toml needs, and there is nothing to compile.
+      - SITE=$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib", vars={"base":"/app","platbase":"/app"}))') && mkdir -p "$SITE" && cp -r phosphor_burn "$SITE/"
+      - mkdir -p /app/bin && printf '#!/bin/sh\nexec python3 -m phosphor_burn "$@"\n' > /app/bin/phosphor-burn && chmod 755 /app/bin/phosphor-burn
+      - install -Dm644 data/phosphor-burn.svg /app/share/icons/hicolor/scalable/apps/io.github.the_cate_tech.PhosphorBurn.svg
+      - install -Dm644 data/phosphor-burn-256.png /app/share/icons/hicolor/256x256/apps/io.github.the_cate_tech.PhosphorBurn.png
+      - install -Dm644 -t /app/share/applications data/io.github.the_cate_tech.PhosphorBurn.desktop
+      - install -Dm644 -t /app/share/metainfo data/io.github.the_cate_tech.PhosphorBurn.metainfo.xml
+      - install -Dm644 -t /app/share/licenses/phosphor-burn LICENSE THIRD-PARTY.md TRADEMARKS.md
+      - cp -r build-notices/licenses /app/share/licenses/phosphor-burn/bundled && cp build-notices/SOURCES.txt /app/share/licenses/phosphor-burn/
+      - phosphor-burn --selftest
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .venv
+          - .flatpak-builder
+          - dist
+          - build
+          - repo

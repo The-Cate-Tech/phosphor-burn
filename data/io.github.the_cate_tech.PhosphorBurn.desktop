@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phosphor Burn
+GenericName=Disc Burner
+Comment=Drag, drop and burn data to Blu-ray and M-DISC
+Exec=phosphor-burn %F
+Icon=io.github.the_cate_tech.PhosphorBurn
+Terminal=false
+Categories=AudioVideo;DiscBurning;
+MimeType=application/x-cd-image;application/vnd.efi.iso;application/x-iso9660-image;
+Keywords=phosphor;burn;disc;disk;bluray;blu-ray;m-disc;mdisc;archive;backup;optical;iso;
+StartupWMClass=io.github.the_cate_tech.PhosphorBurn

@@ -49,6 +49,8 @@ def _fake_tree(tmp: Path) -> None:
     sp = tmp / "app/usr/python/lib/python3.12/site-packages"
     (sp / "pycdlib-1.23.0.dist-info/licenses").mkdir(parents=True)
     (sp / "pycdlib-1.23.0.dist-info/licenses/COPYING").write_text("LGPL-2.1")
+    (sp / "jeepney-0.9.0.dist-info/licenses").mkdir(parents=True)
+    (sp / "jeepney-0.9.0.dist-info/licenses/LICENSE").write_text("MIT")
     (tmp / "app/usr/python/lib/python3.12/lib-dynload").mkdir(parents=True)
     (tmp / "pbs/licenses").mkdir(parents=True)
     (tmp / "pbs/licenses/LICENSE.cpython.txt").write_text("PSF")
@@ -88,3 +90,16 @@ def test_notices_fail_when_a_licence_is_missing(tmp_path):
     (tmp_path / "pbs/licenses/LICENSE.openssl-3.txt").unlink()
     cp = _notices(tmp_path)
     assert cp.returncode != 0 and "missing licence file" in cp.stderr
+
+
+def test_the_version_is_the_same_everywhere():
+    from phosphor_burn import APP_ID, __version__ as v
+    meta = (ROOT / f"data/{APP_ID}.metainfo.xml").read_text()
+    assert re.search(r'<release version="([^"]+)"', meta).group(1) == v
+    assert re.search(r"^\* .* - (\S+)-1$", (ROOT / "packaging/rpm/phosphor-burn.spec").read_text(), re.M).group(1) == v
+    assert f"\n## {v} (" in (ROOT / "CHANGELOG.md").read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert set(re.findall(r"[Pp]hosphor-[Bb]urn[-_](\d+\.\d+\.\d+)", readme)) == {v}
+    flat = (ROOT / f"packaging/flatpak/{APP_ID}.yml").read_text()
+    for sha in re.findall(r"--hash=sha256:(\w+)", REQS):
+        assert sha in flat, "the Flatpak's wheels differ from the AppImage's"

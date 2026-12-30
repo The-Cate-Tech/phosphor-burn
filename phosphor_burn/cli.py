@@ -9,14 +9,17 @@ cannot be changed afterwards, so it needs the long flag below, typed on purpose.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import signal
 import sys
 from pathlib import Path
 
 from . import __version__
+from .core import catalog, keep_awake
 from .core import (PRESETS, BurnError, DiscProject, ImageError, MediaError, ProjectError,
                    VerifyError, build_image, burn_image, check_fits, check_space, detect,
-                   estimate_image_bytes, hash_project, verify_device, verify_image, verify_tree)
+                   estimate_image_bytes, hash_project, look, verify_device, verify_image, verify_tree)
 from .core.util import fmt_bytes
 
 CONFIRM_FLAG = "--yes-burn-this-disc"
@@ -48,7 +51,7 @@ def _project(paths: list[str], label: str) -> DiscProject:
 
 
 def cmd_info(args) -> int:
-    m = detect(args.device)
+    m = look(args.device)
     _emit(args, {"device": m.device, "drive": m.drive, "media_type": m.media_type,
                  "status": m.status, "capacity_bytes": m.capacity_bytes, "product": m.product},
           m.describe())
@@ -62,7 +65,7 @@ def cmd_plan(args) -> int:
     if args.preset:
         cap, source = PRESETS[args.preset] * 2048, args.preset
     else:
-        m = detect(args.device)
+        m = look(args.device)
         cap, source = m.capacity_bytes, m.describe()
     fits = 0 < est <= cap
     _emit(args, {"files": sc.files, "folders": sc.dirs, "data_bytes": sc.bytes,
@@ -97,9 +100,35 @@ def cmd_burn(args) -> int:
         return 3
     if not args.device.startswith("stdio:"):
         check_fits(args.image, detect(args.device))
-    burn_image(args.image, args.device, confirmed=True, eject=not args.no_eject,
-               speed=args.speed, progress=_progress(args))
-    _emit(args, {"burned": str(args.image), "device": args.device}, f"burned {args.image}")
+    # From here the disc is being written. Ctrl+C or a closed terminal must not stop that half-way.
+    def not_now(_sig, _frame) -> None:
+        with contextlib.suppress(OSError):
+            print("\nThe burn keeps going: stopping now would ruin the disc.", file=sys.stderr, flush=True)
+    old = {s: signal.signal(s, not_now) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        with keep_awake("Burning a disc") as awake:
+            if not awake and not args.device.startswith("stdio:"):
+                print("note: the system would not promise to stay awake. Keep it from sleeping.", file=sys.stderr)
+            note = burn_image(args.image, args.device, confirmed=True, eject=not args.no_eject,
+                              speed=args.speed, progress=_progress(args))
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    _emit(args, {"burned": str(args.image), "device": args.device, "note": note},
+          f"burned {args.image}" + (f"\n{note}" if note else ""))
+    return 0
+
+
+def cmd_discs(args) -> int:
+    found = catalog.search(" ".join(args.words))
+    lines = []
+    for d, hits in found:
+        lines.append(f"{d.label or '(no label)'}  burned {d.burned or 'elsewhere'}  {d.media}  "
+                     f"{len(d.files)} files  {d.last_check}")
+        lines += [f"    {h}" for h in hits]
+    _emit(args, {"discs": [{"id": d.id, "label": d.label, "burned": d.burned, "media": d.media, "files": len(d.files),
+                            "last_check": d.last_check, "matches": hits} for d, hits in found]},
+          "\n".join(lines) or "no discs found")
     return 0
 
 
@@ -112,6 +141,9 @@ def cmd_verify(args) -> int:
         res = verify_tree(t, cb)
     else:
         res = verify_image(t, cb)
+    if t.startswith("/dev/") and res.disc_id:
+        with contextlib.suppress(OSError, ValueError):
+            catalog.record_check(res.disc_id, res.ok, res.bad, res.label, res.files)
     _emit(args, {"ok": res.ok, "checked": res.checked, "bad": res.bad, "fstype": res.fstype},
           res.summary())
     return 0 if res.ok else 2
@@ -159,6 +191,11 @@ def build_parser() -> argparse.ArgumentParser:
     common(sp, device=False)
     sp.add_argument("target", help="/dev/sr0, a folder, or an image file")
     sp.set_defaults(fn=cmd_verify)
+
+    sp = sub.add_parser("discs", help="search the list of discs you burned or checked")
+    common(sp, device=False)
+    sp.add_argument("words", nargs="*", help="words in a file name or label; none lists every disc")
+    sp.set_defaults(fn=cmd_discs)
     return ap
 
 
@@ -177,3 +214,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"error: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nstopped. Nothing was burned.", file=sys.stderr)
+        return 130

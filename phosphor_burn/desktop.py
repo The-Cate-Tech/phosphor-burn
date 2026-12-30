@@ -3,7 +3,7 @@
 """Add the AppImage to the app grid, so the dock shows Phosphor Burn's own icon (D24).
 
 An AppImage run straight from a download has no menu entry. GNOME and KDE on Wayland pick a
-window's icon from the menu entry whose name matches the app (phosphor-burn), so without one the
+window's icon from the menu entry whose name matches the app's ID, so without one the
 dock shows a generic icon. This writes that entry and the icons, for this user only, under
 ~/.local/share. Nothing is written until the person asks, and remove() undoes it.
 """
@@ -15,8 +15,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-APP_ID = "phosphor-burn"
+from . import APP_ID
+
+LEGACY_ID = "phosphor-burn"  # what 0.1.x called its entry and icons
 DATA_DIR = Path(__file__).resolve().parent / "data"
+MARK = "X-Phosphor-Burn-AppImage=true"
 ICONS = {"scalable": "phosphor-burn.svg", "256x256": "phosphor-burn-256.png"}
 
 
@@ -24,8 +27,8 @@ def _share() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 
 
-def entry_path() -> Path:
-    return _share() / "applications" / f"{APP_ID}.desktop"
+def entry_path(app_id: str = APP_ID) -> Path:
+    return _share() / "applications" / f"{app_id}.desktop"
 
 
 def appimage() -> Path | None:
@@ -106,30 +109,38 @@ def install(image: Path | None = None) -> Path:
         "Type=Application\n"
         "Name=Phosphor Burn\n"
         "Comment=Drag, drop and burn data to Blu-ray and M-DISC\n"
-        f"Exec={exec_arg(image)}\n"
+        f"Exec={exec_arg(image)} %F\n"
         f"TryExec={str(image).replace(chr(92), chr(92) * 2)}\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;DiscBurning;\n"
+        "MimeType=application/x-cd-image;application/vnd.efi.iso;application/x-iso9660-image;\n"
         f"StartupWMClass={APP_ID}\n"
-        "X-Phosphor-Burn-AppImage=true\n", encoding="utf-8")
+        f"{MARK}\n", encoding="utf-8")
+    _remove(LEGACY_ID)  # so there is one entry, not two
     _refresh(share)
     return entry
 
 
 def remove() -> bool:
     """Remove an entry this module wrote. Returns False if there was none to remove."""
-    entry = entry_path()
+    gone = [_remove(i) for i in (APP_ID, LEGACY_ID)]
+    if any(gone):
+        _refresh(_share())
+    return any(gone)
+
+
+def _remove(app_id: str) -> bool:
+    entry = entry_path(app_id)
     try:
-        if "X-Phosphor-Burn-AppImage=true" not in entry.read_text(encoding="utf-8"):
+        if MARK not in entry.read_text(encoding="utf-8"):
             return False  # someone else's entry (a source install): not ours to delete
-    except OSError:
+    except (OSError, ValueError):
         return False
     entry.unlink()
     share = _share()
     for size, name in ICONS.items():
-        (share / "icons/hicolor" / size / "apps" / (APP_ID + Path(name).suffix)).unlink(missing_ok=True)
-    _refresh(share)
+        (share / "icons/hicolor" / size / "apps" / (app_id + Path(name).suffix)).unlink(missing_ok=True)
     return True
 
 

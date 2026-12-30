@@ -10,13 +10,11 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: early (0.1.3).** Two full dual-layer M-DISCs (about 46 GB each) read back perfectly:
-one burned at 4x with 0.0.5, one at 6x with 0.1.2. The first burn, of the same size at the
-drive's full speed, did not: one file of eight could not be read just after the disc's second
-layer begins. That points to full speed as the cause, which is why 4x is the default, but it is
-one disc per speed, not proof (see [what is tested](#what-is-tested) and
-[decision D18](docs/DECISIONS.md)). Installs and passes its tests on Rocky Linux 10.3, Debian 13
-and Arch; only Rocky has burned a real disc. Windows readability is untested.
+**Status: 0.2.0, in real use by its author.** 50 GB M-DISCs have been burned successfully at every
+speed setting on Rocky Linux 10.3 (ASUS BW-16D1X-U), at least once each and several times at 6x. The
+very first disc had one unreadable file; the cause was never proven ([decision D18](docs/DECISIONS.md)).
+The new parts of 0.2.0 were tested on virtual machines and image files, not yet on a real burn. No
+other burner, and no Windows or macOS computer, has been tried ([what is tested](#what-is-tested)).
 
 ## What it does
 
@@ -44,59 +42,54 @@ and Arch; only Rocky has burned a real disc. Windows readability is untested.
 - **Always says what's next.** A bar above the meter tells you the next step or what is in the
   way (no disc, a disc that already has data, too much to fit), with a button that fixes it where
   it can (Check disc now, Eject disc). It notices a disc going in by itself.
+- **Protects a running burn.** It asks the computer not to sleep, and if the window crashes or a
+  terminal closes, the burn carries on by itself. Before writing starts, *Cancel* stops the job.
+- **My discs.** Which disc is that file on, and when did it last pass a check? A list you can search
+  with no disc in the drive. It never leaves your computer. Older discs join it when you verify them.
+- **Disc images.** Save the disc as an `.iso` to burn later or more than once, and burn image files.
+- **Takes files from other apps.** `phosphor-burn FILE...` opens with those files on the list. With a
+  switch that is off by default, a local model in Phosphor can suggest files; it can never burn.
+  See [how it connects](docs/CONNECTIONS.md).
 - **Looks like Phosphor.** `modern` and `crt` looks, with the same colours.
 - **Command line** for scripts, with `--json`.
 - **Test mode.** `phosphor-burn --test-mode` runs the whole thing against a file, so you can
   try it without a disc.
 
-Data discs only for now. Playable Blu-ray video, menus and chatting with a local model to
-drive the app are on the [roadmap](docs/ROADMAP.md).
+Data discs only for now. Playable Blu-ray video and disc spanning are on the
+[roadmap](docs/ROADMAP.md).
 
 ## Install
 
-### The AppImage (easiest)
+Everything is on the [releases page](https://github.com/The-Cate-Tech/phosphor-burn/releases), with a
+`SHA256SUMS` to check downloads against. All of it is for 64-bit Intel or AMD.
 
-One file with its own Python and Qt. Nothing else is installed. It needs a 64-bit Intel or AMD
-Linux with glibc 2.34 or newer (Rocky/RHEL 9+, Fedora 35+, Debian 12+, Ubuntu 22.04+, current
-Arch), and xorriso from your distro.
+| Your system | Download | Install it with |
+|---|---|---|
+| Rocky, RHEL, Alma 10, Fedora | `phosphor-burn-0.2.0-1.el10.x86_64.rpm` | `sudo dnf install ./phosphor-burn-0.2.0-1.el10.x86_64.rpm` |
+| Debian 13, Ubuntu 24.04 | `phosphor-burn_0.2.0_amd64.deb` | `sudo apt install ./phosphor-burn_0.2.0_amd64.deb` |
+| Arch | `PKGBUILD` | `makepkg -si`, in the folder with the file |
+| Any, one file | `Phosphor-Burn-0.2.0-x86_64.AppImage` | make it executable and run it |
+| Any, Flatpak | `Phosphor-Burn-0.2.0.flatpak` | `flatpak install --user ./Phosphor-Burn-0.2.0.flatpak` |
+| Any, as a folder | `phosphor-burn-0.2.0-x86_64.tar.gz` | unpack it, run `phosphor-burn/phosphor-burn` |
 
-Rocky Linux, RHEL, Fedora:
+The RPM, .deb and Arch package bring in xorriso, which does the writing. The Flatpak has its own. The
+AppImage and the folder need it from your distro:
 
-```
-sudo dnf install xorriso
-```
+- Rocky, RHEL, Fedora: `sudo dnf install xorriso`
+- Debian, Ubuntu: `sudo apt install xorriso`
+- Arch: `sudo pacman -S libisoburn`
 
-Debian, Ubuntu:
+**About the Flatpak's sandbox:** a disc burner needs your files and the drive, and Flatpak can only
+allow all devices or none. So it is allowed all your files and all devices, and the sandbox protects
+little. It has no network access. If you can use the RPM or .deb, do.
 
-```
-sudo apt install xorriso
-```
+**The AppImage's icon:** run straight from a download, it shows an **Add to app grid** button. One
+click puts it in your app grid, for your account only; `--remove-from-app-grid` takes it out again.
+Do that before you switch to the RPM, or the old entry hides the new one.
 
-Arch:
-
-```
-sudo pacman -S libisoburn
-```
-
-Then download the newest AppImage, make it runnable, and start it:
-
-```
-mkdir -p ~/Applications && cd ~/Applications && curl -fLO https://github.com/The-Cate-Tech/phosphor-burn/releases/latest/download/Phosphor-Burn-x86_64.AppImage && chmod +x Phosphor-Burn-x86_64.AppImage && ./Phosphor-Burn-x86_64.AppImage
-```
-
-Each [release](https://github.com/The-Cate-Tech/phosphor-burn/releases) also lists a `SHA256SUMS`
-file to check the download against, and the source of everything inside the AppImage. The
-licences of everything inside are listed in [THIRD-PARTY.md](THIRD-PARTY.md#inside-the-appimage).
-
-**Icon and app grid:** run straight from a download, the AppImage shows an **Add to app grid**
-button at the top. One click puts Phosphor Burn in your app grid and menu with its icon, so the
-dock shows it too. It writes only to your own `~/.local/share`, and
-`./Phosphor-Burn-x86_64.AppImage --remove-from-app-grid` takes it out again. AppImage managers
-such as Gear Lever do the same job and find the icon on their own.
-
-**Updating:** the AppImage carries update information. AppImageUpdate, and other tools that read
-it, replace it with the newest release and download only the parts that changed. Or download the
-link above again. The app itself never checks for updates or contacts the internet.
+**Updates:** *More* > *Check for updates*. In the RPM it asks your system's `dnf` for a newer version
+and opens GNOME Software if there is one. In the others it says how to update. Phosphor Burn has no
+network code of its own and never checks by itself.
 
 ### From source
 
@@ -131,7 +124,7 @@ cd phosphor-burn && bash scripts/dev-install.sh
 
 This makes a private environment in `~/.local/share/phosphor-burn`, puts `phosphor-burn` in
 `~/.local/bin`, and adds an app-grid launcher with its icon. It needs no root. Remove it with
-`bash scripts/uninstall.sh`.
+`bash scripts/uninstall.sh`. Your list of discs is kept unless you add `--all`.
 
 Flathub is planned but not soon: see [decision D20](docs/DECISIONS.md).
 
@@ -144,7 +137,7 @@ Open Phosphor Burn from the app grid, or run `phosphor-burn`.
    above the meter says what to do if anything is in the way.
 3. Set a label if you want one (letters, digits, `_` and `-`).
 4. Press **Burn** and confirm. The disc ejects when it is done.
-5. Put the disc back in and press **Verify disc**.
+5. Put the disc back in and press **Verify disc**. The result is kept in *More* > *My discs*.
 
 Try it first without a disc:
 
@@ -169,8 +162,11 @@ phosphor-burn burn --yes-burn-this-disc /tmp/disc.img
 ```
 phosphor-burn verify /dev/sr0
 ```
+```
+phosphor-burn discs holiday
+```
 
-`info`, `plan`, `build` and `verify` never write a disc. `burn` refuses to run unless you
+`info`, `plan`, `build`, `verify` and `discs` never write a disc. `burn` refuses to run unless you
 type `--yes-burn-this-disc`.
 
 ## Read this before burning
@@ -184,8 +180,9 @@ type `--yes-burn-this-disc`.
 - **Only blank discs are written.** Adding to a used disc (multisession) isn't supported yet.
 - **A full disc needs free space while it builds.** The image is written to
   `~/.cache/phosphor-burn` first, up to a disc's worth, then burned, then deleted.
-- **Symlinks, unreadable files and names with a backslash or newline are left out.** The window
-  tells you when it skips something.
+- **Some things can't go on a disc:** symlinks, files you may not read, names that are too long (over
+  253 letters, or 126 in most non-Western scripts), and names with a backslash or control characters.
+  They are listed in the question before the burn.
 
 ## How it works
 
@@ -202,36 +199,20 @@ script or, later, a local model can plan but not write a disc
 
 ## What is tested
 
-- 106 automated tests: parsing the drive's output, dependency licences and the AppImage's pins
-  and notices, image building (including a file over 4 GiB, 600 files with a small open-file
-  limit, and files that change or shrink while the image is built), what a burn may write to,
-  burning to a file, verifying, the command line, and the window (including that a burn can't
-  be unlocked, edited or closed half-way). They run on GitHub for every push.
-- **Real disc, first burn:** Rocky Linux 10.3, kernel 6.12, ASUS BW-16D1X-U (firmware A105),
-  Verbatim M-DISC BD-R DL 50 GB, burned at the drive's default (maximum) speed. The disc mounts as
-  UDF and 7 of 8 files (about 30 GiB) matched their checksums. One 7 GiB file, which straddles the
-  point where the disc switches layers, has unreadable patches of 32 to 64 blocks within about
-  3,000 blocks after that point. Two spots failed on every read and others varied between reads.
-  See [decision D18](docs/DECISIONS.md).
-- **Real disc, second burn (0.0.5):** same machine and drive, a new M-DISC BD-R DL from the same
-  spindle, three GGUF files totalling about 46 GB, burned at 4x. That is nearly the whole disc, so
-  the data crosses the layer switch where the first burn failed. Verify passed, and
-  `sha256sum -c SHA256SUMS` run with coreutils on the mounted disc reported every file OK (reported
-  by the author).
-- **Real disc, third burn (0.1.2):** same machine and drive, another M-DISC BD-R DL from the same
-  spindle, about 46 GB, burned at 6x with 0.1.2, which added the second read of the
-  disc before writing and the in-build file check. Verify passed (reported by the author).
-- **Debian 13 and Arch Linux:** in clean containers, the install script and all 106 tests pass,
-  including burning an image to a file with the distro's own xorriso and verifying it. The
-  0.1.2 AppImage opens its window on a real X11 display (Xvfb) on both, on Debian without the
-  system's libxcb-cursor. No real drive or disc was used on either.
-- **Not tested:** more than one disc at each speed, a second drive reading the first disc, Windows and macOS reading a disc, other burners, 25 GB and 100 GB discs,
-  BD-RE, a real drive on Debian or Arch, a Wayland-only session. There is no way to cancel a
-  burn once it starts.
+The full record, with the by-hand checklist, is in [docs/TESTING.md](docs/TESTING.md).
 
-Run the tests from a clone with `pip install -e ".[dev]"` and then `python -m pytest -q`. The
-burn tests need xorriso; on a machine with no display, set `QT_QPA_PLATFORM=offscreen` for the
-window tests.
+- **171 automated tests**, on GitHub for every push, and `phosphor-burn --selftest` in every package,
+  also with the network cut off.
+- **Real discs, by the author:** Verbatim M-DISC BD-R DL 50 GB in an ASUS BW-16D1X-U on Rocky Linux
+  10.3. Every speed setting has worked at least once, 6x several times. One early disc had one bad file.
+- **Virtual machines** with a virtual disc drive: Rocky Linux 10.3 with SELinux enforcing, Debian 13
+  and Arch. Reading, mounting, verifying, ejecting and staying awake all passed. A virtual drive
+  can't burn, so nothing was burned there.
+- **Clean containers:** the packages install and work on Rocky 10, the RHEL 10 base image, Alma 10,
+  Fedora 45, Debian 13, Ubuntu 24.04 and Arch.
+- **Not tested:** a real burn with 0.2.0, other burners, a second drive reading the discs, 25 GB,
+  100 GB and rewritable discs, Windows or macOS reading a disc, a full RHEL desktop, and a burner on
+  Debian or Arch.
 
 ## Licence
 

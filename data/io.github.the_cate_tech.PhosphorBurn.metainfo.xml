@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Copyright (C) 2026 Dennis Godowsky -->
+<component type="desktop-application">
+  <id>io.github.the_cate_tech.PhosphorBurn</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Phosphor Burn</name>
+  <summary>Archive files to Blu-ray and M-DISC</summary>
+  <developer id="io.github.the_cate_tech">
+    <name>Dennis Godowsky (Cate-Tech)</name>
+  </developer>
+  <description>
+    <p>Drag files onto the disc, see how much of it they take, and press Burn. Afterwards, read the
+    disc back and check every file against the checksum list that is stored on the disc itself.</p>
+    <ul>
+      <li>Knows what disc is in the drive, and how much room it really has</li>
+      <li>Asks before writing a disc that can never be erased</li>
+      <li>Points out keys and password files before they end up on a permanent disc</li>
+      <li>Asks the computer to stay awake while it burns</li>
+      <li>Remembers which file is on which disc, on this computer only</li>
+      <li>Saves the disc as an image file, and burns image files</li>
+    </ul>
+    <p>For data discs. It writes blank discs only, and does not make playable video discs. No
+    account, no telemetry and no network code.</p>
+  </description>
+  <launchable type="desktop-id">io.github.the_cate_tech.PhosphorBurn.desktop</launchable>
+  <branding>
+    <color type="primary" scheme_preference="light">#8ff0b5</color>
+    <color type="primary" scheme_preference="dark">#17613c</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-burn/main/docs/images/window.png</image>
+      <caption>Files on the left, the disc on the right, and how full it will be</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/The-Cate-Tech/phosphor-burn/main/docs/images/discs.png</image>
+      <caption>Find which disc a file is on</caption>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/The-Cate-Tech/phosphor-burn</url>
+  <url type="bugtracker">https://github.com/The-Cate-Tech/phosphor-burn/issues</url>
+  <url type="vcs-browser">https://github.com/The-Cate-Tech/phosphor-burn</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <provides>
+    <binary>phosphor-burn</binary>
+  </provides>
+  <releases>
+    <release version="0.2.0" date="2026-12-28">
+      <description>
+        <p>Safer burns, a searchable list of your discs, and packages for more systems.</p>
+        <ul>
+          <li>A burn now carries on through a crash of the window, Ctrl+C or a closed terminal</li>
+          <li>The computer is asked not to sleep in the middle of a burn</li>
+          <li>Cancel works until the disc itself is being written</li>
+          <li>Fixed: one unreadable or oddly named file could leave the window stuck</li>
+          <li>New: My discs, save and burn image files, and files sent from other apps</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.3" date="2026-12-17">
+      <description>
+        <p>Add to app grid, and the full icon set in the AppImage.</p>
+      </description>
+    </release>
+  </releases>
+</component>
