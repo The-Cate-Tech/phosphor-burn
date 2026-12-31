@@ -95,3 +95,11 @@ With a disc:
 6. Burn a disc. While it writes, there is no Cancel, the window won't close, and
    `systemd-inhibit --list` shows Phosphor Burn. Afterwards the tray opens and stays open.
 7. Put it back, *Verify disc*, and add the result to the table above with drive, disc and speed.
+
+## The update check after the change of 2026-12-30 (not released)
+
+By Claude, in a cloud container. Dennis has not tested it.
+
+- Tested: its tests pass (tests/test_020.py, 39 passed, 1 skipped).
+- Tested with Phosphor Mic, not with Phosphor Burn: the two commands themselves, on Rocky 10.3 as an ordinary account with a signed test repository offering a newer version. `pkcon -p get-updates` reported it; `dnf -q --assumeno check-update` exited with 0 and reported nothing.
+- Not tested: the button clicked in Phosphor Burn's window; opening Discover on KDE; Fedora. No RPM was built from this change.

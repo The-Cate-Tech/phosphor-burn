@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Check for updates gives a real answer.** It asked `dnf`, which silently skips the signed Phosphor repository when an ordinary account runs it, and then said "the newest". It now asks the system's package service (PackageKit, the one behind GNOME Software and KDE Discover) first and dnf only where that isn't running, and it never calls a skipped repository "the newest". With an update waiting it opens Discover on KDE and GNOME Software elsewhere.
 ## 0.2.0 (2026-12-28)
 
 Safer burns, a searchable list of your discs, and packages for more systems. The reasons are in

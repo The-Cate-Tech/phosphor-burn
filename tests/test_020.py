@@ -346,6 +346,7 @@ def test_what_opens_the_window(tmp_path, monkeypatch):
 def test_update_check_reads_dnf(monkeypatch):
     from phosphor_burn import howinstalled as h
     monkeypatch.setattr(h.shutil, "which", lambda p: "/usr/bin/dnf")
+    monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (False, None))
     calls = []
 
     def dnf(answers):
@@ -361,3 +362,27 @@ def test_update_check_reads_dnf(monkeypatch):
     monkeypatch.setenv("PHOSPHOR_PACKAGE", "rpm")
     monkeypatch.delenv("APPIMAGE", raising=False)
     assert h.kind() == "rpm"
+
+def test_update_check_asks_packagekit_first(monkeypatch):
+    """The suite's rule (SOFTWARE-MANAGERS.md in phosphor-packages): PackageKit, then dnf."""
+    h = __import__("phosphor_burn.howinstalled", fromlist=["x"])
+    pkg = h.PACKAGE
+    assert h.read_packagekit(5, "There are no updates available at this time.\n") == (True, None)
+    assert h.read_packagekit(0, f"Results:\nAvailable    {pkg}-1:0.9.1-1.el10.x86_64 (phosphor)\n") == (True, "0.9.1")
+    # other packages' updates, and one that only starts with our name, aren't ours
+    assert h.read_packagekit(0, f"Security bash-5.2-1.el10.x86_64 (baseos)\nAvailable {pkg}-extras-1.0-1.noarch (x)\n") == (True, None)
+    assert h.read_packagekit(7, "") == (False, None)      # PackageKit not running: dnf gets the question
+    monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (True, "0.9.1"))
+    assert h.newer_rpm() == "0.9.1"
+
+
+def test_a_repository_dnf_skipped_is_never_the_newest(monkeypatch):
+    h = __import__("phosphor_burn.howinstalled", fromlist=["x"])
+    assert h.dnf_skipped("Importing GPG key 0xA53D7305:\n") and h.dnf_skipped("Ignoring repositories: phosphor")
+    assert not h.dnf_skipped("")
+    monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (False, None))
+    monkeypatch.setattr(h.shutil, "which", lambda p: "/usr/bin/" + p)
+    monkeypatch.setattr(h, "_dnf", lambda a, t: (0, "", "Importing GPG key 0xA53D7305:\n"))
+    with pytest.raises(h.UpdateError, match="from this account"):
+        h.newer_rpm()
+
