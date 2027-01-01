@@ -214,6 +214,10 @@ The full record, with the by-hand checklist, is in [docs/TESTING.md](docs/TESTIN
   100 GB and rewritable discs, Windows or macOS reading a disc, a full RHEL desktop, and a burner on
   Debian or Arch.
 
+## AI assistance
+
+Written with AI assistance (Claude, by Anthropic). Dennis Godowsky decides what it does and answers for it. Details: [AI-POLICY.md](AI-POLICY.md).
+
 ## Licence
 
 GPL-3.0-or-later. See [LICENSE](LICENSE). The reasoning, including the one library that needed

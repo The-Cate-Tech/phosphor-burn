@@ -33,7 +33,7 @@ the build writes in `usr/share/doc/phosphor-burn/licenses/` before tagging (deci
 ## AI-assisted work
 
 This project is written with an AI programming assistant, and says so. If you use one,
-say so in the commit with a `Co-Authored-By:` line, and make sure you understand and have
+say so in the commit with an `Assisted-by:` line, and make sure you understand and have
 tested what you send. You answer for it, not the tool.
 
 ## Burning code needs extra care
@@ -55,3 +55,5 @@ Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased", and an entry to
 
 Forks are welcome under the GPL. A fork you distribute needs its own name and icon
 ([TRADEMARKS.md](TRADEMARKS.md)).
+
+AI-assisted work is welcome when it says so: see [AI-POLICY.md](AI-POLICY.md).
