@@ -15,7 +15,7 @@ Media summary: 0 sessions, 0 data blocks, 0 data, 46.6g free
 Drive current: -outdev '/dev/sr0'
 Drive access : exclusive:unrestricted
 Drive type   : vendor 'ASUS' product 'BW-16D1X-U' revision 'A105'
-Drive id     : 'KLINBJF2603 '
+Drive id     : 'EXAMPLE00001 '
 Media current: BD-R sequential recording
 Media product: VERBAT/IMf/0 , Mitsubishi Kagaku Media Co.
 Media status : is blank
