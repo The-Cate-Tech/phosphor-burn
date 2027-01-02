@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2027-01-01)
 
-- **Check for updates gives a real answer.** It asked `dnf`, which silently skips the signed Phosphor repository when an ordinary account runs it, and then said "the newest". It now asks the system's package service (PackageKit, the one behind GNOME Software and KDE Discover) first and dnf only where that isn't running, and it never calls a skipped repository "the newest". With an update waiting it opens Discover on KDE and GNOME Software elsewhere.
+- **Check for updates gives a real answer.** It could say "the newest" when nobody had been able to look: `dnf`, run by an ordinary account, leaves the signed Phosphor repository out and still ends as if all were well. It now asks the system's package service first (PackageKit, the one behind GNOME Software and KDE Discover) and `dnf` only where that can't be asked. It reads what they say, not only how they end, and says "couldn't check" when a software source couldn't be read. With an update waiting it opens Discover on KDE and GNOME Software elsewhere.
+- No Flatpak in this release. The suite does RPMs first, then AppImages; its roadmap says when Flatpaks return.
+
 ## 0.2.0 (2026-12-28)
 
 Safer burns, a searchable list of your discs, and packages for more systems. The reasons are in

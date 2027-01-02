@@ -5,6 +5,8 @@
 # as the portable tarball, because PySide6 is only in EPEL on EL 10 and the suite's rule is that
 # nothing outside BaseOS and AppStream may be required. Built by scripts/build-packages.sh.
 
+# A package names the computer that built it; this says none.
+%global _buildhost localhost
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 %global _build_id_links none
@@ -63,5 +65,8 @@ cp %{pb_src}/LICENSE %{pb_src}/THIRD-PARTY.md %{pb_src}/TRADEMARKS.md %{buildroo
 %{_datadir}/icons/hicolor/*/apps/%{appid}.*
 
 %changelog
+* Fri Jan 01 2027 Dennis Godowsky - 0.2.1-1
+- Check for updates gives a real answer
+
 * Mon Dec 28 2026 Dennis Godowsky - 0.2.0-1
 - First RPM: safer burns, My discs, image files

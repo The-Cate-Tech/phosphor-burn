@@ -7,13 +7,14 @@
 #   phosphor-burn_VERSION_amd64.deb               Debian 13, Ubuntu
 #   PKGBUILD                                      Arch, version and checksum filled in
 #   Phosphor-Burn-VERSION-x86_64.AppImage         one file, any distro (+ .zsync for update tools)
-#   Phosphor-Burn-VERSION.flatpak                 a Flatpak bundle
 #   phosphor-burn-VERSION-x86_64.tar.gz           the same files as a folder
 #   phosphor-burn-VERSION.tar.gz                  the source
 #   Phosphor-Burn-VERSION-sources.tar             the source of everything inside the packages
 #   SHA256SUMS                                    checksums of all of the above
 # plus Phosphor-Burn-x86_64.AppImage, the same AppImage without the version in its name, so
 # /releases/latest/download/Phosphor-Burn-x86_64.AppImage is always the newest.
+#
+# No Flatpak for now: ROADMAP.md, "Packages", in The-Cate-Tech/phosphor-suite says why.
 #
 # A pull request that touches packaging builds and tests everything but publishes nothing. Built in
 # public from the tagged source, with GitHub's own actions only.
@@ -117,33 +118,6 @@ jobs:
           path: dist/*.rpm
           if-no-files-found: error
 
-  flatpak:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build
-          path: dl
-      - name: Build the Flatpak
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq flatpak flatpak-builder elfutils librsvg2-common >/dev/null
-          scripts/build-flatpak.sh "dl/phosphor-burn-${{ needs.build.outputs.version }}-x86_64.tar.gz" dist
-      - name: Install it and use it
-        run: |
-          flatpak install --user -y --noninteractive dist/*.flatpak
-          flatpak run io.github.the_cate_tech.PhosphorBurn --selftest
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: flatpak
-          path: dist/*.flatpak
-          if-no-files-found: error
-
   distros:
     # Install each package the way a person would, on each distro, and use it.
     needs: [build, rpm]
@@ -186,7 +160,7 @@ jobs:
 
   publish:
     if: github.event_name != 'pull_request'
-    needs: [build, rpm, flatpak, distros]
+    needs: [build, rpm, distros]
     runs-on: ubuntu-24.04
     permissions:
       contents: write  # to create the Release and upload its files; nothing else
@@ -221,12 +195,9 @@ jobs:
           | Debian 13, Ubuntu 24.04 | \`phosphor-burn_${V}_amd64.deb\` | \`sudo apt install ./phosphor-burn_${V}_amd64.deb\` |
           | Arch | \`PKGBUILD\` | \`makepkg -si\` in its folder |
           | Any, one file | \`Phosphor-Burn-$V-x86_64.AppImage\` | \`chmod +x\`, then run it. Needs xorriso from your distro |
-          | Any, Flatpak | \`Phosphor-Burn-$V.flatpak\` | \`flatpak install --user ./Phosphor-Burn-$V.flatpak\` |
           | Any, as a folder | \`phosphor-burn-$V-x86_64.tar.gz\` | unpack, run \`phosphor-burn/phosphor-burn\`. Needs xorriso from your distro |
 
-          64-bit Intel or AMD, glibc 2.34 or newer. The Flatpak can reach all your files and devices,
-          because a disc burner needs them, so its sandbox protects little. \`phosphor-burn-$V.tar.gz\` is
-          the source, and \`Phosphor-Burn-$V-sources.tar\` the source of everything inside the packages.
+          64-bit Intel or AMD, glibc 2.34 or newer. \`phosphor-burn-$V.tar.gz\` is the source, and \`Phosphor-Burn-$V-sources.tar\` the source of everything inside the packages.
           Check a download with \`sha256sum -c --ignore-missing SHA256SUMS\`.
           NOTES
       - name: Publish the Release

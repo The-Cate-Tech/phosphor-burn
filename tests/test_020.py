@@ -367,11 +367,15 @@ def test_update_check_asks_packagekit_first(monkeypatch):
     """The suite's rule (SOFTWARE-MANAGERS.md in phosphor-packages): PackageKit, then dnf."""
     h = __import__("phosphor_burn.howinstalled", fromlist=["x"])
     pkg = h.PACKAGE
-    assert h.read_packagekit(5, "There are no updates available at this time.\n") == (True, None)
+    assert h.read_packagekit(5, "Status: \tFinished\nResults:\nThere are no updates available at this time.\n") == (True, None)
     assert h.read_packagekit(0, f"Results:\nAvailable    {pkg}-1:0.9.1-1.el10.x86_64 (phosphor)\n") == (True, "0.9.1")
     # other packages' updates, and one that only starts with our name, aren't ours
-    assert h.read_packagekit(0, f"Security bash-5.2-1.el10.x86_64 (baseos)\nAvailable {pkg}-extras-1.0-1.noarch (x)\n") == (True, None)
+    assert h.read_packagekit(0, f"Status: \tFinished\nResults:\nSecurity bash-5.2-1.el10.x86_64 (baseos)\nAvailable {pkg}-extras-1.0-1.noarch (x)\n") == (True, None)
     assert h.read_packagekit(7, "") == (False, None)      # PackageKit not running: dnf gets the question
+    # PackageKit's exit code can't be believed by itself (seen on Rocky 10.3 and Fedora 45)
+    gone = "Failed to contact PackageKit: Error calling StartServiceByName for org.freedesktop.PackageKit\n"
+    assert h.read_packagekit(0, gone) == (False, None)
+    assert h.read_packagekit(5, "Status: \tFinished\n", "Error: Failed to download metadata") == (False, None)
     monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (True, "0.9.1"))
     assert h.newer_rpm() == "0.9.1"
 
@@ -379,10 +383,12 @@ def test_update_check_asks_packagekit_first(monkeypatch):
 def test_a_repository_dnf_skipped_is_never_the_newest(monkeypatch):
     h = __import__("phosphor_burn.howinstalled", fromlist=["x"])
     assert h.dnf_skipped("Importing GPG key 0xA53D7305:\n") and h.dnf_skipped("Ignoring repositories: phosphor")
-    assert not h.dnf_skipped("")
+    assert h.dnf_skipped("Error: Failed to download metadata for repo 'phosphor': Cannot download repomd.xml\n")
+    assert h.dnf_skipped(">>> repomd.xml GPG signature verification error: Signing key not found\n")  # dnf 5
+    assert not h.dnf_skipped("") and not h.dnf_skipped("Phosphor apps   1.5 MB/s | 1.5 kB     00:00    \n")
     monkeypatch.setattr(h, "_ask_packagekit", lambda *a, **k: (False, None))
     monkeypatch.setattr(h.shutil, "which", lambda p: "/usr/bin/" + p)
     monkeypatch.setattr(h, "_dnf", lambda a, t: (0, "", "Importing GPG key 0xA53D7305:\n"))
-    with pytest.raises(h.UpdateError, match="from this account"):
+    with pytest.raises(h.UpdateError, match="Couldn't check"):
         h.newer_rpm()
 

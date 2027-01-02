@@ -96,10 +96,10 @@ With a disc:
    `systemd-inhibit --list` shows Phosphor Burn. Afterwards the tray opens and stays open.
 7. Put it back, *Verify disc*, and add the result to the table above with drive, disc and speed.
 
-## The update check after the change of 2026-12-30 (not released)
+## 0.2.1: the update check (2027-01-01)
 
-By Claude, in a cloud container. Dennis has not tested it.
+By Claude, in a Rocky 10.3 container or a cloud computer. Dennis has not tested this version.
 
-- Tested: its tests pass (tests/test_020.py, 39 passed, 1 skipped).
-- Tested with Phosphor Mic, not with Phosphor Burn: the two commands themselves, on Rocky 10.3 as an ordinary account with a signed test repository offering a newer version. `pkcon -p get-updates` reported it; `dnf -q --assumeno check-update` exited with 0 and reported nothing.
-- Not tested: the button clicked in Phosphor Burn's window; opening Discover on KDE; Fedora. No RPM was built from this change.
+- Tested: 166 of 173 tests; 5 are skipped there, and 2 (burning to a file) need xorriso, which that computer lacks. They fail the same way without this change. GitHub runs all of them before a release.
+- The check is tested against what PackageKit and dnf really said on Rocky 10.3 and Fedora 45, recorded with Phosphor Local AI 0.21.0: an update waiting, nothing waiting, the service gone, the signing key missing, the repository out of reach.
+- Not tested: the button clicked in Phosphor Burn's window, on GNOME or on KDE.

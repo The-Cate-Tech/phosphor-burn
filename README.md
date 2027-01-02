@@ -10,7 +10,7 @@ Linux has had no simple, maintained burner for Blu-ray data discs: K3b isn't pac
 RHEL 10 and Brasero is abandoned. Phosphor Burn is a small two-pane app that does one job:
 pick files, see how much of the disc they take, press Burn, and check the result.
 
-**Status: 0.2.0, in real use by its author.** 50 GB M-DISCs have been burned successfully at every
+**Status: 0.2, in real use by its author.** 50 GB M-DISCs have been burned successfully at every
 speed setting on Rocky Linux 10.3 (ASUS BW-16D1X-U), at least once each and several times at 6x. The
 very first disc had one unreadable file; the cause was never proven ([decision D18](docs/DECISIONS.md)).
 The new parts of 0.2.0 were tested on virtual machines and image files, not yet on a real burn. No
@@ -65,30 +65,28 @@ Everything is on the [releases page](https://github.com/The-Cate-Tech/phosphor-b
 
 | Your system | Download | Install it with |
 |---|---|---|
-| Rocky, RHEL, Alma 10, Fedora | `phosphor-burn-0.2.0-1.el10.x86_64.rpm` | `sudo dnf install ./phosphor-burn-0.2.0-1.el10.x86_64.rpm` |
-| Debian 13, Ubuntu 24.04 | `phosphor-burn_0.2.0_amd64.deb` | `sudo apt install ./phosphor-burn_0.2.0_amd64.deb` |
+| Rocky, RHEL, Alma 10, Fedora | `phosphor-burn-0.2.1-1.el10.x86_64.rpm` | `sudo dnf install ./phosphor-burn-0.2.1-1.el10.x86_64.rpm` |
+| Debian 13, Ubuntu 24.04 | `phosphor-burn_0.2.1_amd64.deb` | `sudo apt install ./phosphor-burn_0.2.1_amd64.deb` |
 | Arch | `PKGBUILD` | `makepkg -si`, in the folder with the file |
-| Any, one file | `Phosphor-Burn-0.2.0-x86_64.AppImage` | make it executable and run it |
-| Any, Flatpak | `Phosphor-Burn-0.2.0.flatpak` | `flatpak install --user ./Phosphor-Burn-0.2.0.flatpak` |
-| Any, as a folder | `phosphor-burn-0.2.0-x86_64.tar.gz` | unpack it, run `phosphor-burn/phosphor-burn` |
+| Any, one file | `Phosphor-Burn-0.2.1-x86_64.AppImage` | make it executable and run it |
+| Any, as a folder | `phosphor-burn-0.2.1-x86_64.tar.gz` | unpack it, run `phosphor-burn/phosphor-burn` |
 
-The RPM, .deb and Arch package bring in xorriso, which does the writing. The Flatpak has its own. The
+The RPM, .deb and Arch package bring in xorriso, which does the writing. The
 AppImage and the folder need it from your distro:
 
 - Rocky, RHEL, Fedora: `sudo dnf install xorriso`
 - Debian, Ubuntu: `sudo apt install xorriso`
 - Arch: `sudo pacman -S libisoburn`
 
-**About the Flatpak's sandbox:** a disc burner needs your files and the drive, and Flatpak can only
-allow all devices or none. So it is allowed all your files and all devices, and the sandbox protects
-little. It has no network access. If you can use the RPM or .deb, do.
+**No Flatpak since 0.2.1:** the suite does RPMs first, then AppImages. Why, and when Flatpaks return, is in
+the suite's [roadmap](https://github.com/The-Cate-Tech/phosphor-suite/blob/main/ROADMAP.md#packages).
 
 **The AppImage's icon:** run straight from a download, it shows an **Add to app grid** button. One
 click puts it in your app grid, for your account only; `--remove-from-app-grid` takes it out again.
 Do that before you switch to the RPM, or the old entry hides the new one.
 
-**Updates:** *More* > *Check for updates*. In the RPM it asks your system's `dnf` for a newer version
-and opens GNOME Software if there is one. In the others it says how to update. Phosphor Burn has no
+**Updates:** *More* > *Check for updates*. In the RPM it asks your system's package
+service for a newer version, and opens Software or Discover if there is one. In the others it says how to update. Phosphor Burn has no
 network code of its own and never checks by itself.
 
 ### From source
