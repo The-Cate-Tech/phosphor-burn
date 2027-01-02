@@ -78,7 +78,7 @@ The first failure has not been seen again. Its cause was never proven (D18).
 A real burn with 0.2.0; a second drive reading a disc; Windows or macOS reading a disc; other burners;
 25 GB, 100 GB and rewritable discs; CD and DVD; a real drive on Debian or Arch; a full RHEL desktop.
 
-## By hand, before a release (on Petra)
+## By hand, before a release (on a real PC with a burner)
 
 Without a disc:
 
